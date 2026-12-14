@@ -30,6 +30,7 @@ import { connectIosSim, createHelperSpawner, run, createIosSims, hasHomeButton, 
 import { createIosInspector, legacyProtocolVersion, type IosInspector } from "./ios-inspector.ts";
 import { execFile } from "node:child_process";
 import { createMumu, MUMU_APP, MUMU_TOOL, mumuInstalled, probePort } from "./mumu.ts";
+import { createNsh } from "./nsh.ts";
 import { connectPhone, type PhoneDeps } from "./phone-session.ts";
 import { materializeScrcpyServer, scrcpyServerPath } from "./scrcpy-server.ts";
 import net from "node:net";
@@ -402,9 +403,11 @@ srv = await startServer({
         reverses,
         appBounds: (pkg) => exec(["shell", "dumpsys", "window", "windows"]).then((out) => parseAppBounds(out, pkg)),
         displaySize: () => exec(["shell", "wm", "size"]).then(parseWmSize),
+        nsh: createNsh({ exec, execBuffer: adb.deviceBuffer(id) }),
       };
     },
     connectCdp,
+    listening: probePort,
   },
 }).catch(async (e: NodeJS.ErrnoException) => {
   if (e.code !== "EADDRINUSE") throw e;

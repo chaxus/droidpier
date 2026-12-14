@@ -73,7 +73,7 @@ export function createLogcatHub(deps: LogcatDeps) {
     if (d.buf.length > keep) d.buf.splice(0, d.buf.length - keep);
     for (const s of d.subs) {
       if (!s.ready) continue;
-      const lines = fresh.filter((l) => matchLog(l, { pids: s.pids, level: s.filter.level, text: s.filter.text }));
+      const lines = fresh.filter((l) => matchLog(l, { pids: s.pids, level: s.filter.level, text: s.filter.text, tag: s.filter.tag }));
       if (lines.length) s.onBatch(lines, false);
     }
   };
@@ -143,7 +143,7 @@ export function createLogcatHub(deps: LogcatDeps) {
       s.ready = true;
       const out: LogLine[] = [];
       for (let i = d.buf.length - 1; i >= 0 && out.length < replay; i--) {
-        if (matchLog(d.buf[i], { pids: s.pids, level: f.level, text: f.text })) out.push(d.buf[i]);
+        if (matchLog(d.buf[i], { pids: s.pids, level: f.level, text: f.text, tag: f.tag })) out.push(d.buf[i]);
       }
       s.onBatch(out.reverse(), true);
       if (f.pkg === null) return;
@@ -251,6 +251,6 @@ export function readLogcat(dump: string, pkgPids: number[], f: LogFilter, limit:
     const crash = p.tag === "AndroidRuntime" ? CRASH_PROC.exec(p.msg) : null;
     if (crash?.[1] === f.pkg) pids.add(Number(crash[2]));
   }
-  const match = { pids: f.pkg === null ? null : pids, level: f.level, text: f.text };
+  const match = { pids: f.pkg === null ? null : pids, level: f.level, text: f.text, tag: f.tag };
   return parsed.filter((l) => matchLog(l, match)).slice(-limit);
 }

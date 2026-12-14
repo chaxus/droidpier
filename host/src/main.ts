@@ -35,6 +35,8 @@ const AVD_STOP_LEVEL = 2;
 const LOGCAT_LEVEL = 3;
 // 从这个级别起网关能给 WebMCP 读日志（logcatRead）；更旧的网关上 droidpier_read_logcat 直接说网关要更新
 const LOGCAT_READ_LEVEL = 4;
+// 从这个级别起网关认 nshApps / nshOpen 和日志过滤的 tag；更旧的网关不显示「nsh 页面」和「只看 nsh」
+const NSH_LEVEL = 12;
 // 从这个级别起网关能检测、清除设备的代理（proxyCheck / proxyClear）；旧网关不认，等不到回复
 const PROXY_LEVEL = 7;
 // 从这个级别起网关认 indicatePage（页面列表里悬停时整页高亮）
@@ -253,7 +255,8 @@ export async function createHost(player: Player) {
   const supported = isSupportedBrowser((navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands);
   if (!supported) state = "unsupported-browser";
   const logcatOn = () => (gateway?.level ?? 0) >= LOGCAT_LEVEL;
-  const statusEvent = () => player.hostEvent("emu.status", { state, serial, deviceId, kind, caps, device, upgrade, logcat: logcatOn(), painted, rev: ++rev });
+  const nshOn = () => (gateway?.level ?? 0) >= NSH_LEVEL;
+  const statusEvent = () => player.hostEvent("emu.status", { state, serial, deviceId, kind, caps, device, upgrade, logcat: logcatOn(), nsh: nshOn(), painted, rev: ++rev });
   // 横幅的文字按 host 的语言生成：换语言时（emu.setLang）重新推一次
   const gatewayEvent = () => {
     gatewayNote = gateway === undefined ? null : gatewayBanner(gateway, GATEWAY_LEVEL, updateReport, INSTALL);
@@ -947,6 +950,21 @@ export async function createHost(player: Player) {
         return conn.request({ t: "navigate", ...needPage(name, args), address: args.address })
           .then(({ ok, href, title, bridge, error, code }) => ({ ok, href, title, bridge, error, adbStuck: code === "adb-unresponsive" }));
       }
+      // App 里的 nsh 页面：失败不抛，页面就地显示原因；adbStuck 时给出重启按钮
+      if (name === "emu.nshApps") {
+        return conn.request({ t: "nshApps" }).then(
+          (r) => ({ apps: r.apps, error: r.error, adbStuck: r.code === "adb-unresponsive" }),
+          (e: Error) => ({ apps: [], error: e.message, adbStuck: false }),
+        );
+      }
+      if (name === "emu.nshOpen") {
+        const a = args as { pkg?: unknown; id?: unknown; port?: unknown } | undefined;
+        if (typeof a?.pkg !== "string" || typeof a.id !== "string" || (a.port !== undefined && typeof a.port !== "number")) throw new Error("emu.nshOpen requires pkg and id");
+        return conn.request({ t: "nshOpen", pkg: a.pkg, id: a.id, ...(a.port === undefined ? {} : { port: a.port }) }).then(
+          (r) => ({ ok: r.ok, error: r.error, adbStuck: r.code === "adb-unresponsive" }),
+          (e: Error) => ({ ok: false, error: e.message, adbStuck: false }),
+        );
+      }
       // 失败不抛，页面就地显示原因；旧网关不认这条消息，等满超时后同样走这里
       if (name === "emu.renameAvd") {
         const displayName = (args as { displayName?: unknown } | undefined)?.displayName;
@@ -996,7 +1014,7 @@ export async function createHost(player: Player) {
       }
       if (name === "emu.status") {
         return {
-          state, serial, deviceId, kind, caps, device, upgrade, logcat: logcatOn(), painted, rev, rotation, gateway: gatewayNote, ...stats, avds, phones: phones.current(), mumu: mumu.current(), iosSims: iosSims.current(), mumuAppClosed: mumu.current() !== null && mumuAppClosed, boots: [...boots.values()].map((b) => b.last),
+          state, serial, deviceId, kind, caps, device, upgrade, logcat: logcatOn(), nsh: nshOn(), painted, rev, rotation, gateway: gatewayNote, ...stats, avds, phones: phones.current(), mumu: mumu.current(), iosSims: iosSims.current(), mumuAppClosed: mumu.current() !== null && mumuAppClosed, boots: [...boots.values()].map((b) => b.last),
           env, installs, license, uploads: uploads.list(),
         };
       }

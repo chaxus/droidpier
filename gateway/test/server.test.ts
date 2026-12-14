@@ -3619,3 +3619,75 @@ test("方向变化时设备尺寸也变了（折叠机换到另一块屏）：�
   const i = c.msgs.indexOf(readies()[1]);
   assert.equal(c.msgs.findIndex((m, k) => k > i && m.t === "orientation" && m.rotation === 270) > i, true);
 });
+
+/** 在 fakeDebug 上加假的 nsh 页面工具和本机端口探测：调用记进 f.calls。 */
+function withNsh(f: ReturnType<typeof fakeDebug>, o: { listening?: boolean; open?: "ok" | "no-container" } = {}) {
+  const apps = [{ pkg: "com.example.app", packages: [{ id: "com.example.nsh.home", name: "Home", version: "1.0.0", build: 1 }] }];
+  f.deps.forDevice = ((orig) => (id: string) => ({
+    ...orig(id),
+    nsh: {
+      list: async () => (f.calls.push(`nshList ${id}`), apps),
+      open: async (pkg: string, nshId: string, devServer?: string) => (f.calls.push(`nshOpen ${pkg} ${nshId} ${devServer ?? "-"}`), o.open ?? "ok"),
+    },
+  }))(f.deps.forDevice);
+  f.deps.listening = async (port) => (f.calls.push(`listening ${port}`), o.listening ?? true);
+  return apps;
+}
+
+test("nshApps：回复设备上带内置 nsh 包的 App，rid 原样带回", async (t) => {
+  const f = fakeDebug();
+  const apps = withNsh(f);
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "nshApps", rid: 61 }));
+  await until(() => !!reply(c, "nshApps", 61));
+  assert.deepEqual(reply(c, "nshApps", 61), { t: "nshApps", rid: 61, apps });
+});
+
+test("nshOpen 带端口：本机有人监听时先 adb reverse 再打开，dev_server 指向 127.0.0.1 的这个端口", async (t) => {
+  const f = fakeDebug();
+  withNsh(f);
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "nshOpen", rid: 62, pkg: "com.example.app", id: "com.example.nsh.home", port: 8790 }));
+  await until(() => !!reply(c, "nshOpen", 62));
+  assert.deepEqual(reply(c, "nshOpen", 62), { t: "nshOpen", rid: 62, ok: true });
+  const ensureAt = f.calls.indexOf("ensure emulator-5554 8790");
+  const openAt = f.calls.indexOf("nshOpen com.example.app com.example.nsh.home ws://127.0.0.1:8790/ws");
+  assert.ok(ensureAt >= 0 && openAt > ensureAt, f.calls.join(" | "));
+});
+
+test("nshOpen 带端口但本机没人监听：说先运行 nsh dev，不 reverse、不打开", async (t) => {
+  const f = fakeDebug();
+  withNsh(f, { listening: false });
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "nshOpen", rid: 63, pkg: "com.example.app", id: "com.example.nsh.home", port: 8790 }));
+  await until(() => !!reply(c, "nshOpen", 63));
+  assert.deepEqual(reply(c, "nshOpen", 63), { t: "nshOpen", rid: 63, ok: false, error: "本机 8790 端口上没有 nsh dev。先运行 nsh dev <应用目录> --server-only --port 8790" });
+  assert.ok(!f.calls.some((x) => x.startsWith("ensure") || x.startsWith("nshOpen")), f.calls.join(" | "));
+});
+
+test("nshOpen 不带端口：打开 App 里自带的，不 reverse", async (t) => {
+  const f = fakeDebug();
+  withNsh(f);
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "nshOpen", rid: 64, pkg: "com.example.app", id: "com.example.nsh.home" }));
+  await until(() => !!reply(c, "nshOpen", 64));
+  assert.deepEqual(reply(c, "nshOpen", 64), { t: "nshOpen", rid: 64, ok: true });
+  assert.ok(f.calls.includes("nshOpen com.example.app com.example.nsh.home -"));
+  assert.ok(!f.calls.some((x) => x.startsWith("ensure") || x.startsWith("listening")), f.calls.join(" | "));
+});
+
+test("nshOpen：App 里没有能从外面打开的 nsh 容器时说明原因", async (t) => {
+  const f = fakeDebug();
+  withNsh(f, { open: "no-container" });
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "nshOpen", rid: 65, pkg: "com.example.app", id: "com.example.nsh.home" }));
+  await until(() => !!reply(c, "nshOpen", 65));
+  assert.deepEqual(reply(c, "nshOpen", 65), { t: "nshOpen", rid: 65, ok: false, error: "这个 App 里没有能从外面打开的 nsh 容器（目前只有长桥 App 的 debug 包有）" });
+});
+
+test("nshApps：网关没配 nsh 时说不支持", async (t) => {
+  const { c } = await debugSetup(t);
+  c.ws.send(JSON.stringify({ t: "nshApps", rid: 66 }));
+  await until(() => !!reply(c, "nshApps", 66));
+  assert.deepEqual(reply(c, "nshApps", 66), { t: "nshApps", rid: 66, apps: [], error: "网关不支持打开 nsh 页面" });
+});

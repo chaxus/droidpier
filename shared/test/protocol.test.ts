@@ -188,6 +188,26 @@ test("parseClientMsg：logcatOpen / logcatFilter 校验过滤条件", () => {
   assert.equal((parseClientMsg(JSON.stringify({ t: "logcatFilter", filter: { pkg: null, level: "V", text: "a".repeat(500) } })) as any).filter.text.length, 200);
 });
 
+test("parseClientMsg：日志过滤条件的 tag 可选，空的不带，不是字符串整条丢掉", () => {
+  assert.deepEqual(parseClientMsg('{"t":"logcatFilter","filter":{"pkg":null,"level":"V","text":"","tag":"nsh"}}'),
+    { t: "logcatFilter", filter: { pkg: null, level: "V", text: "", tag: "nsh" } });
+  assert.deepEqual(parseClientMsg('{"t":"logcatFilter","filter":{"pkg":null,"level":"V","text":"","tag":""}}'),
+    { t: "logcatFilter", filter: { pkg: null, level: "V", text: "" } });
+  assert.equal(parseClientMsg('{"t":"logcatFilter","filter":{"pkg":null,"level":"V","text":"","tag":1}}'), null);
+});
+
+test("parseClientMsg：nshApps、nshOpen；pkg、id 要拼进 am start，只收包名的写法", () => {
+  assert.deepEqual(parseClientMsg('{"t":"nshApps","rid":1}'), { t: "nshApps", rid: 1 });
+  assert.deepEqual(parseClientMsg('{"t":"nshOpen","rid":2,"pkg":"com.a","id":"com.a.nsh.home","port":8790}'),
+    { t: "nshOpen", rid: 2, pkg: "com.a", id: "com.a.nsh.home", port: 8790 });
+  assert.deepEqual(parseClientMsg('{"t":"nshOpen","rid":3,"pkg":"com.a","id":"com.a.nsh.home"}'),
+    { t: "nshOpen", rid: 3, pkg: "com.a", id: "com.a.nsh.home" });
+  assert.equal(parseClientMsg('{"t":"nshOpen","rid":4,"pkg":"com.a; reboot","id":"x"}'), null);
+  assert.equal(parseClientMsg('{"t":"nshOpen","rid":5,"pkg":"com.a","id":"x y"}'), null);
+  assert.equal(parseClientMsg('{"t":"nshOpen","rid":6,"pkg":"com.a","id":"x","port":0}'), null);
+  assert.equal(parseClientMsg('{"t":"nshOpen","rid":7,"pkg":"com.a","id":"x","port":"8790"}'), null);
+});
+
 test("parseClientMsg：logcatClose、logcatApps", () => {
   assert.deepEqual(parseClientMsg('{"t":"logcatClose"}'), { t: "logcatClose" });
   assert.deepEqual(parseClientMsg('{"t":"logcatApps","rid":3}'), { t: "logcatApps", rid: 3 });
@@ -203,7 +223,7 @@ test("parseClientMsg：logcatRead 校验 rid、filter、limit", () => {
   assert.equal(parseClientMsg(JSON.stringify({ t: "logcatRead", rid: 1, filter: { pkg: "a b", level: "E", text: "" }, limit: 5 })), null);
 });
 
-test("GATEWAY_LEVEL 是 11（iOS 模拟器能旋转、折叠机能开合铰链）", () => assert.equal(GATEWAY_LEVEL, 11));
+test("GATEWAY_LEVEL 是 12（App 里的 nsh 页面、日志按 tag 过滤）", () => assert.equal(GATEWAY_LEVEL, 12));
 
 test("parseClientMsg：indicatePage 要 socket、id 和布尔的 on，多余字段丢掉", () => {
   assert.deepEqual(parseClientMsg('{"t":"indicatePage","socket":"s","id":"1","on":true,"x":1}'), { t: "indicatePage", socket: "s", id: "1", on: true });

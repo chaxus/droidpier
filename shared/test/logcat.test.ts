@@ -33,6 +33,15 @@ test("matchLog：级别下限、pid、文本（不区分大小写，匹配 tag �
   assert.equal(matchLog(l, { pids: null, level: "V", text: "nope" }), false);
 });
 
+test("matchLog：tag 整个相等才算（nsh 不匹配 NshHost），和文本一起用", () => {
+  const nsh = parseLogcatLine("12-11 13:57:01.100  8166  8170 I nsh     : js: [host] ready")!;
+  const host = parseLogcatLine("12-11 13:57:01.100  8166  8170 I NshHost : ready")!;
+  assert.equal(matchLog(nsh, { pids: null, level: "V", text: "", tag: "nsh" }), true);
+  assert.equal(matchLog(host, { pids: null, level: "V", text: "", tag: "nsh" }), false);
+  assert.equal(matchLog(nsh, { pids: null, level: "V", text: "nope", tag: "nsh" }), false);
+  assert.equal(matchLog(host, { pids: null, level: "V", text: "" }), true);
+});
+
 test("levelAtLeast：按 V < D < I < W < E < F", () => {
   assert.equal(levelAtLeast("E", "W"), true);
   assert.equal(levelAtLeast("D", "I"), false);

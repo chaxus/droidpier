@@ -10,7 +10,7 @@ import { logCells } from "./log-columns";
 import { isStaleStatus } from "./status-rev";
 import { gbText, spaceCheck } from "../shared/disk-space";
 import { AVD_DISK_MB, avdNameErrorMsg, createItems, defaultAvdName, displayNameErrorMsg, ramMbFor } from "../shared/avd-spec";
-import { ADB_UNRESPONSIVE_MSG, OFFICIAL_ORIGIN, type DeviceCaps, type IosCatalog, type IosSimInfo, type MumuInfo, type PhoneInfo, type Rotation } from "../shared/protocol";
+import { ADB_UNRESPONSIVE_MSG, OFFICIAL_ORIGIN, type DeviceCaps, type IosCatalog, type IosSimInfo, type MumuInfo, type NshApp, type PhoneInfo, type Rotation } from "../shared/protocol";
 import { parseTheme, type Theme } from "../shared/theme";
 import { LANGS, parseLang, setLangSource, t, type Lang, type Msg } from "../shared/i18n";
 import { deviceFrame } from "../shared/screen";
@@ -27,6 +27,7 @@ import { addressEdit, addressShown, addressSubmit, type AddressDraft } from "./a
 import { emulatorButtonShown, missingEmulatorItems, setupCardShown, setupNeeded } from "./setup-card";
 import { deviceLive } from "./avd-delete";
 import { applyBatch, levelColor, logEmptyText, type LogRow } from "./log-store";
+import { nshItems, parseDevPort } from "./nsh-open";
 import type { LogFilter, LogLevel, LogLine } from "../shared/logcat";
 
 type State =
@@ -720,6 +721,8 @@ const LOG_LEVELS: Array<{ value: LogLevel; title: Msg }> = [
   { value: "F", title: { en: "Fatal only", zh: "只看严重" } },
 ];
 const ALL_APPS = "\u0000all";
+/** nsh 运行时写 logcat 用的 tag（nsh 的 crates/nsh-platform-android/src/logger.rs）。 */
+const NSH_TAG = "nsh";
 /** 日志级别的颜色角色（ui/log-store.ts 的 levelColor）对应的主题 token。 */
 const LEVEL_TOKEN = { muted: "muted-foreground", text: "foreground", warn: "warning", danger: "destructive" } as const;
 /** 日志一行的高度：固定行高、一行显示不下就截断。换行的话虚拟列表按估计高度摆放，测出实际高度前行会叠在一起（2026-11-16 实测）。 */
@@ -750,7 +753,7 @@ function LogRowView(props: { row: () => LogRow }) {
 
 /** 日志面板：网关按过滤条件推 logcat（gateway/src/logcat.ts）；暂停、清空、跟随都在页面做（plans/2026-11-16-real-device-pr5-logcat.md 取舍 5）。
  * open：打开或重新打开订阅（换设备、网关重连时由 App 调）；sink 收网关推来的批次。 */
-function LogPanel(props: { device: () => string; live: () => boolean; onClose: () => void; sink: (fn: ((b: { lines: LogLine[]; reset: boolean; dropped: number }) => void) | null) => void }) {
+function LogPanel(props: { device: () => string; live: () => boolean; nsh: () => boolean; onClose: () => void; sink: (fn: ((b: { lines: LogLine[]; reset: boolean; dropped: number }) => void) | null) => void }) {
   const rows = signal<LogRow[]>([]);
   const held = signal<LogRow[]>([]);
   const paused = signal(false);
@@ -758,12 +761,18 @@ function LogPanel(props: { device: () => string; live: () => boolean; onClose: (
   const pkg = signal<string | null>(null);
   const level = signal<LogLevel>("V");
   const text = signal("");
+  // 只看 tag 为 nsh 的行：nsh 页面的 console 输出和报错（gateway/src/nsh.ts）
+  const nshOnly = signal(false);
+  // 换到不认 tag 的旧网关：开关藏起来了，过滤条件里也不能再带
+  effect(() => {
+    if (!props.nsh() && nshOnly()) nshOnly.set(false);
+  });
   const apps = signal<{ foreground: string | null; apps: string[] }>({ foreground: null, apps: [] });
   // 订阅或改过滤条件没有发出去（没连着网关）时的说明
   const sendError = signal<string | null>(null);
   let list: ListRef | undefined;
-  const filter = (): LogFilter => ({ pkg: pkg(), level: level(), text: text() });
-  const filtered = () => pkg() !== null || level() !== "V" || text().trim() !== "";
+  const filter = (): LogFilter => ({ pkg: pkg(), level: level(), text: text(), ...(nshOnly() ? { tag: NSH_TAG } : {}) });
+  const filtered = () => pkg() !== null || level() !== "V" || text().trim() !== "" || nshOnly();
   const sent = (r: unknown) => sendError.set((r as { ok?: boolean } | null)?.ok === false ? t({ en: "Not connected to the gateway, so the log didn't update. It reopens once the gateway reconnects.", zh: "没有连上网关，日志没有更新。网关重新连上后会自动再打开。" }) : null);
 
   props.sink((b) => {
@@ -795,6 +804,7 @@ function LogPanel(props: { device: () => string; live: () => boolean; onClose: (
     pkg.set(null);
     level.set("V");
     text.set("");
+    nshOnly.set(false);
     clearTimeout(textTimer);
     refilter();
   };
@@ -825,6 +835,14 @@ function LogPanel(props: { device: () => string; live: () => boolean; onClose: (
           <AppSelect items={LOG_LEVELS.map((l) => ({ value: l.value, title: t(l.title) }))} value={level()} label={t(LOG_LEVELS.find((l) => l.value === level())!.title)}
             accessibilityLabel={t({ en: "Minimum level", zh: "最低级别" })}
             style={{ width: 120 }} onChange={(value) => { level.set(value as LogLevel); refilter(); }} />
+          <If when={props.nsh()}>
+            <Toggle pressed={nshOnly()} onChange={() => { nshOnly.set(!nshOnly()); refilter(); }} accessibilityLabel={t({ en: "Only nsh logs", zh: "只看 nsh 日志" })}
+              tooltip={<Tip label={t({ en: "Only nsh pages' logs (tag nsh: console output and errors). While a page is connected to nsh dev, its logs go to the nsh dev terminal instead", zh: "只看 nsh 页面的日志（tag 为 nsh：console 输出和报错）。连着 nsh dev 的页面，日志在 nsh dev 的终端里" })} />}
+              hoverStyle={{ backgroundColor: token("accent") }} focusStyle={{ borderColor: token("ring") }} pressedStyle={{ backgroundColor: token("primary-soft") }} activeStyle={pressed()}
+              style={{ ...iconSquare(), paddingHorizontal: SPACE.item, ...ease() }}>
+              <Text style={{ ...TYPE.body, fontFamily: "monospace", color: nshOnly() ? token("primary-text") : token("muted-foreground") }}>nsh</Text>
+            </Toggle>
+          </If>
           <FieldBox icon="search" style={{ flex: 1, minWidth: 140 }}>
             <Input value={text()} placeholder={t({ en: "Search tag or message", zh: "搜 tag 或内容" })} accessibilityLabel={t({ en: "Search tag or message", zh: "搜 tag 或内容" })} autoCapitalize="none" autoCorrect={false}
               onChange={({ value }) => {
@@ -890,6 +908,8 @@ function H5Console(props: {
   canNavigate: () => boolean;
   /** 画面上是手机：adb 卡住时说手机。 */
   phone: () => boolean;
+  /** 设备上 App 里内置的 nsh 包（App 读好传进来）；网关不支持或不是 adb 设备时为 null。 */
+  nsh: () => NshList | null;
 }) {
   const pages = props.pages;
   const listError = props.listError;
@@ -1021,6 +1041,9 @@ function H5Console(props: {
         <IconButton icon="rotate" label={t({ en: "Reload DevTools", zh: "重新加载 DevTools" })} disabled={!props.inspected()} why={t({ en: "DevTools isn't open yet", zh: "还没有打开 DevTools" })} onPress={() => host.call("emu.devtoolsReload", {})} />
         <IconButton icon="close" label={t({ en: "Close H5 debugging", zh: "关闭 H5 调试" })} onPress={props.onClose} />
       </View>
+      <If when={props.nsh()}>
+        {(n) => <NshBar list={n} onReboot={props.onReboot} phone={props.phone} />}
+      </If>
       <If when={inspectMsg() || listError() || result() || props.picking()}>
         <View style={{ ...panelBar(), flexDirection: "column", alignItems: "stretch", gap: SPACE.part }}>
           <If when={props.picking()}>
@@ -1048,6 +1071,75 @@ function H5Console(props: {
         </If>
       </View>
     </View>
+  );
+}
+
+/** 设备上 App 里内置的 nsh 包；msg 是读列表失败的原因，reload 重新读。 */
+type NshList = { apps: NshApp[]; msg: StatusMsg | null; reload: () => void };
+
+/**
+ * H5 调试面板里的「nsh 页面」一行：App 安装包里内置的 nsh 包，在 App 的 nsh 容器里打开；填了端口就连本机那个端口上的 nsh dev（gateway/src/nsh.ts）。
+ * nsh 页面画的是原生 View，没有 DevTools；连着 nsh dev 时改了文件保存就更新，日志在 nsh dev 的终端里。没有带 nsh 包的 App 时整行不显示。
+ */
+function NshBar(props: { list: () => NshList; onReboot: () => void; phone: () => boolean }) {
+  const listMsg = () => props.list().msg;
+  const selected = signal<string | null>(null);
+  const port = signal("");
+  const opening = signal(false);
+  const result = signal<StatusMsg | null>(null);
+  // 换了设备（列表重新读）：上一台的结果不再显示
+  effect(() => {
+    void props.list().apps;
+    result.set(null);
+  });
+  const items = () => nshItems(props.list().apps);
+  const current = () => items().find((i) => i.value === selected()) ?? items()[0];
+  const devPort = () => parseDevPort(port());
+  const why = () => opening() ? t({ en: "Opening…", zh: "正在打开…" }) : !current() ? t({ en: "No nsh packages", zh: "没有 nsh 包" }) : t({ en: "The port must be a number from 1 to 65535", zh: "端口要是 1–65535 的数字" });
+  const open = () => {
+    const it = current();
+    const p = devPort();
+    if (!it || p === null || opening()) return;
+    opening.set(true);
+    result.set(null);
+    call<{ ok: boolean; error?: string; adbStuck?: boolean }>("emu.nshOpen", { pkg: it.pkg, id: it.id, ...(p === undefined ? {} : { port: p }) }).then(
+      (r) => result.set(r.ok
+        ? {
+          text: p === undefined
+            ? t({ en: `Opened ${it.title}`, zh: `已打开 ${it.title}` })
+            : t({ en: `Opened ${it.title} with nsh dev on port ${p}: saving a file updates the page, and its logs show in the nsh dev terminal`, zh: `已用 ${p} 端口的 nsh dev 打开 ${it.title}：改了文件保存就更新，日志在 nsh dev 的终端里` }),
+        }
+        : { text: r.error ?? t({ en: "Opening failed", zh: "打开失败" }), error: true, adbStuck: r.adbStuck }),
+      (e: Error) => result.set({ text: e.message, error: true }),
+    ).finally(() => opening.set(false));
+  };
+  return (
+    <If when={items().length > 0 || listMsg()}>
+      <View role="group" accessibilityLabel={t({ en: "nsh pages", zh: "nsh 页面" })} style={{ ...panelBar(), flexDirection: "column", alignItems: "stretch", gap: SPACE.part }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.item }}>
+          <Text style={{ ...TYPE.caption, flexShrink: 0, color: token("muted-foreground") }}>{t({ en: "nsh page", zh: "nsh 页面" })}</Text>
+          <AppSelect items={items()} value={current()?.value} label={current()?.title ?? t({ en: "No nsh packages", zh: "没有 nsh 包" })} muted={!current()}
+            accessibilityLabel={t({ en: "nsh package to open", zh: "要打开的 nsh 包" })} disabled={items().length === 0} style={{ width: 200, flexShrink: 1, minWidth: 96 }}
+            onChange={(value) => selected.set(value)} />
+          <FieldBox error={devPort() === null} style={{ flex: 1, minWidth: 96 }}>
+            <Input value={port()} onChange={({ value }) => port.set(value)} onSubmit={open} submitBehavior="submit"
+              placeholder={t({ en: "nsh dev port (optional)", zh: "nsh dev 端口（可不填）" })}
+              accessibilityLabel={t({ en: "nsh dev port. Leave empty to open the page built into the app", zh: "nsh dev 端口，不填就打开 App 里自带的" })}
+              autoCapitalize="none" autoCorrect={false} style={fieldText(true)} />
+          </FieldBox>
+          <Btn label={t({ en: "Open", zh: "打开" })} onPress={open} disabled={!current() || devPort() === null || opening()} why={why()} />
+        </View>
+        <If when={listMsg()}>
+          {(m) => (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.item }}>
+              <View style={{ flex: 1, minWidth: 0 }}><MsgLine msg={m()} onReboot={props.onReboot} phone={props.phone()} /></View>
+              <If when={!m().adbStuck}><Btn label={t({ en: "Retry", zh: "重试" })} onPress={props.list().reload} /></If>
+            </View>
+          )}
+        </If>
+        <If when={result()}>{(r) => <MsgLine msg={r()} onReboot={props.onReboot} phone={props.phone()} />}</If>
+      </View>
+    </If>
   );
 }
 
@@ -1637,6 +1729,7 @@ function App() {
   // 日志面板（网关级别 ≥ 3 才有）；和 H5 控制台都开着时右侧用标签页切换，隐藏的那个留在页面里（DevTools 的 iframe 挪动会重新加载）
   const logOpen = signal(false);
   const logcatOk = signal(false);
+  const nshOk = signal(false);
   const sideTab = signal<"h5" | "log">("h5");
   let logSink: ((b: { lines: LogLine[]; reset: boolean; dropped: number }) => void) | null = null;
   host.on("emu.logcat", (b: { lines: LogLine[]; reset: boolean; dropped: number }) => logSink?.(b));
@@ -1812,7 +1905,7 @@ function App() {
   };
   tick();
   cleanup(() => clearTimeout(pollTimer));
-  const h5Key = () => h5KeyShown({ connected: device() !== "", adbStuck: listAdbStuck(), consoleOpen: h5Open(), list: pages() });
+  const h5Key = () => h5KeyShown({ connected: device() !== "", adbStuck: listAdbStuck(), consoleOpen: h5Open(), list: pages(), nsh: nshList() !== null });
   // 选中了别的设备、主区不再显示画面上这台：控制台跟着收起
   effect(() => {
     if (h5Open() && !shownIsLive()) {
@@ -1830,13 +1923,14 @@ function App() {
   });
 
   let statusRev = -1;
-  type DeviceStatus = { deviceId?: string; kind?: "emulator" | "phone"; caps?: DeviceCaps | null; device?: { width: number; height: number }; logcat?: boolean; painted?: boolean };
+  type DeviceStatus = { deviceId?: string; kind?: "emulator" | "phone"; caps?: DeviceCaps | null; device?: { width: number; height: number }; logcat?: boolean; nsh?: boolean; painted?: boolean };
   const applyDevice = (p: DeviceStatus) => {
     deviceId.set(p.deviceId ?? "");
     kind.set(p.kind ?? "emulator");
     caps.set(p.caps ?? null);
     if (p.device) deviceSize.set(p.device);
     logcatOk.set(p.logcat === true);
+    nshOk.set(p.nsh === true);
     // 旧宿主模块不报，当作已有画面
     painted.set(p.painted !== false);
   };
@@ -2012,6 +2106,34 @@ function App() {
   const currentIos = () => currentIosSimOf(iosSims(), { kind: kind(), deviceId: deviceId(), state: state() });
   // 设备走 adb 才有日志、装 APK、检测网络（iOS 模拟器装的是 App）；旧网关不报，当作有
   const viaAdb = () => caps()?.adb !== false;
+  // App 里内置的 nsh 包（gateway/src/nsh.ts）：连上一台走 adb 的设备时读一次（一两秒的 adb）；H5 键和 H5 面板的「nsh 页面」一行都看它
+  const nshApps = signal<NshApp[]>([]);
+  const nshMsg = signal<StatusMsg | null>(null);
+  let nshSeq = 0;
+  const loadNsh = () => {
+    // 换设备时上一台慢回来的结果不要
+    const my = ++nshSeq;
+    nshApps.set([]);
+    nshMsg.set(null);
+    call<{ apps: NshApp[]; error?: string; adbStuck?: boolean }>("emu.nshApps", {}).then(
+      (r) => {
+        if (my !== nshSeq) return;
+        nshApps.set(r.apps);
+        nshMsg.set(r.error ? { text: r.error, error: true, adbStuck: r.adbStuck } : null);
+      },
+      (e: Error) => { if (my === nshSeq) nshMsg.set({ text: e.message, error: true }); },
+    );
+  };
+  const nshReady = () => nshOk() && viaAdb() && deviceId() !== "" && state() === "connected";
+  effect(() => {
+    if (nshReady()) loadNsh();
+    else {
+      nshSeq++;
+      nshApps.set([]);
+      nshMsg.set(null);
+    }
+  });
+  const nshList = (): NshList | null => nshReady() && (nshApps().length > 0 || nshMsg()) ? { apps: nshApps(), msg: nshMsg(), reload: loadNsh } : null;
   const currentPhone = () => {
     const p = currentPhoneOf(phones(), lastPhone, { kind: kind(), deviceId: deviceId(), state: state() });
     if (p) lastPhone = p;
@@ -2592,7 +2714,7 @@ function App() {
                   </If>
                 </View>
               }>
-                <If when={listed().length > 0} else={noMatch() ? <Text style={{ color: token("muted-foreground"), ...TYPE.body, paddingHorizontal: ROW_X }}>{t({ en: `No devices named “${query().trim()}”`, zh: `没有名字含「${query().trim()}」的设备` })}</Text> : null}>
+                <If when={listed().length > 0} else={noMatch() ? <Text style={{ color: token("muted-foreground"), ...TYPE.body, paddingHorizontal: ROW_X }}>{t({ en: `No devices named“${query().trim()}”`, zh: `没有名字含「${query().trim()}」的设备` })}</Text> : null}>
                   <Each of={listed()} key={(a) => a.name}>{(a) => <DeviceRow avd={a} />}</Each>
                 </If>
               </If>
@@ -2950,12 +3072,12 @@ function App() {
               <View accessibilityElementsHidden={logOpen() && sideTab() === "log"} style={{ flex: 1, minHeight: 0, ...panelShown(!(logOpen() && sideTab() === "log")) }}>
                 <H5Console pages={pages} listError={listError} refresh={refresh} inspected={inspected} onReboot={() => rebootAsk.set(true)}
                   onInspect={(key, title) => inspected.set({ key, title, device: deviceId() })} onClose={toggleH5} onCopy={copyHref} picking={picking} canNavigate={viaAdb}
-                  phone={() => kind() === "phone"} />
+                  phone={() => kind() === "phone"} nsh={nshList} />
               </View>
             </If>
             <If when={logOpen()}>
               <View accessibilityElementsHidden={h5Open() && sideTab() === "h5"} style={{ flex: 1, minHeight: 0, ...panelShown(!(h5Open() && sideTab() === "h5")) }}>
-                <LogPanel device={deviceId} live={() => state() === "connected"} onClose={toggleLog} sink={(fn) => (logSink = fn)} />
+                <LogPanel device={deviceId} live={() => state() === "connected"} nsh={nshOk} onClose={toggleLog} sink={(fn) => (logSink = fn)} />
               </View>
             </If>
           </View>

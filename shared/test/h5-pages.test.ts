@@ -26,6 +26,13 @@ test("H5 键：连着设备、列表里有真正可见的页面才显示", () =>
   assert.equal(h5KeyShown({ ...base, list: null }), false);
 });
 
+test("H5 键：没有可见 H5 页面、但设备上有 nsh 包时也显示（面板里能打开 nsh 页面）", () => {
+  const base = { connected: true, adbStuck: false, consoleOpen: false, list: [] };
+  assert.equal(h5KeyShown({ ...base, nsh: true }), true);
+  assert.equal(h5KeyShown({ ...base, nsh: false }), false);
+  assert.equal(h5KeyShown({ ...base, connected: false, nsh: true }), false);
+});
+
 test("H5 键：没有设备时隐藏", () => {
   assert.equal(h5KeyShown({ connected: false, adbStuck: false, consoleOpen: false, list: [page("a", { visible: true })] }), false);
   assert.equal(h5KeyShown({ connected: false, adbStuck: true, consoleOpen: false, list: null }), false);

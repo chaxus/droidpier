@@ -56,6 +56,7 @@ import {
   type ServerMsg,
   type UpdateState,
   type UploadState,
+  type NshApp,
   type WebViewPage,
 } from "../../shared/protocol.ts";
 import { INSTALL_CMD } from "./page-url.ts";
@@ -126,6 +127,8 @@ export type DeviceDebug = {
   appBounds?(pkg: string): Promise<WebViewPage["rect"] | null>;
   /** 屏幕的实际分辨率（wm size，自然方向）；真机的画面是缩小过的视频，换算位置要用它。读不到时 null。 */
   displaySize?(): Promise<{ width: number; height: number } | null>;
+  /** App 里的 nsh 页面（gateway/src/nsh.ts）；不传时不支持。 */
+  nsh?: { list(): Promise<NshApp[]>; open(pkg: string, id: string, devServer?: string): Promise<"ok" | "no-container"> };
 };
 
 /** WebView 调试依赖。forDevice 每台设备只调一次，换设备或设备退出时网关关掉旧的。 */
@@ -137,6 +140,8 @@ export type DebugDeps = {
    * 默认 12000；测试时注入短值。
    */
   navigateTimeoutMs?: number;
+  /** 本机这个端口有没有在监听：nshOpen 连 nsh dev 前先看一眼；不传时不检查。 */
+  listening?(port: number): Promise<boolean>;
 };
 
 /** 页面拖进来的文件：先落到临时文件，再装到（或放进）设备里。 */
@@ -180,6 +185,15 @@ const PHONE_ADB_UNRESPONSIVE: Msg = { en: "adb on the phone is not responding: u
 const NO_ADB: Msg = { en: "The iOS Simulator does not support this yet", zh: "iOS 模拟器暂不支持这个功能" };
 const NO_DEVICE: Msg = { en: "No device connected", zh: "没有连接设备" };
 const LIST_FAILED: Msg = { en: "Reading the WebView list failed", zh: "读取 WebView 列表失败" };
+const NO_NSH: Msg = { en: "The gateway cannot open nsh pages", zh: "网关不支持打开 nsh 页面" };
+const NO_NSH_CONTAINER: Msg = {
+  en: "This app has no nsh container that can be opened from outside (only Longbridge debug builds have one)",
+  zh: "这个 App 里没有能从外面打开的 nsh 容器（目前只有长桥 App 的 debug 包有）",
+};
+const noDevServer = (port: number): Msg => ({
+  en: `Nothing is listening on port ${port} on this Mac. Run nsh dev <app folder> --server-only --port ${port} first`,
+  zh: `本机 ${port} 端口上没有 nsh dev。先运行 nsh dev <应用目录> --server-only --port ${port}`,
+});
 const NO_AVD_OPS: Msg = { en: "The gateway does not manage devices", zh: "网关没有管理设备" };
 const NO_IOS_CREATE: Msg = { en: "The gateway cannot create iOS Simulators", zh: "网关不支持创建 iOS 模拟器" };
 /** 「做某事失败：原因」的两种语言：原因是 TextError 时分语言，别的（adb 的输出、别的程序的报错）原样放进两种。 */
@@ -1248,6 +1262,47 @@ export async function startServer(opts: {
       }
     };
 
+    // App 里的 nsh 页面（gateway/src/nsh.ts）：要走 adb 的设备
+    const nshBlocked = (s: EmulatorSession | null): Msg | null =>
+      !s ? NO_DEVICE : !viaAdb(s) ? NO_ADB : !opts.debug ? NO_NSH : isRebooting(s) ? REBOOTING : null;
+    const nshApps = async (rid: number) => {
+      const s = conn.session;
+      const blocked = nshBlocked(s);
+      const nsh = blocked ? undefined : debugFor(s!.id).d.nsh;
+      if (!nsh) return send(ws, { t: "nshApps", rid, apps: [], error: blocked ?? NO_NSH });
+      try {
+        send(ws, { t: "nshApps", rid, apps: await nsh.list() });
+      } catch (e) {
+        send(ws, { t: "nshApps", rid, apps: [], ...adbFail({ en: "Reading nsh packages failed", zh: "读取 nsh 包失败" }, e) });
+      }
+    };
+    const nshOpen = async (rid: number, pkg: string, id: string, port: number | undefined) => {
+      const s = conn.session;
+      const blocked = nshBlocked(s);
+      const h = blocked ? undefined : debugFor(s!.id);
+      if (!h?.d.nsh) return send(ws, { t: "nshOpen", rid, ok: false, error: blocked ?? NO_NSH });
+      const fail = (r: { error: Msg | string; code?: "adb-unresponsive" }) => send(ws, { t: "nshOpen", rid, ok: false, ...r });
+      if (port !== undefined) {
+        // 没人监听时 App 里的容器连不上，只会一直白屏
+        if (opts.debug!.listening && !(await opts.debug!.listening(port))) return fail({ error: noDevServer(port) });
+        // 等探测时换了设备：旧设备的 reverse 已收掉（或正在收），不能再给它建
+        if (h.disposed) return fail({ error: NO_DEVICE });
+        try {
+          await h.d.reverses.ensure(port);
+        } catch (e) {
+          return fail(adbFail({ en: "adb reverse failed", zh: "adb reverse 失败" }, e));
+        }
+        if (h.disposed) return fail({ error: NO_DEVICE });
+      }
+      try {
+        const r = await h.d.nsh.open(pkg, id, port === undefined ? undefined : `ws://127.0.0.1:${port}/ws`);
+        if (r === "no-container") return fail({ error: NO_NSH_CONTAINER });
+        send(ws, { t: "nshOpen", rid, ok: true });
+      } catch (e) {
+        fail(adbFail({ en: "Opening the nsh page failed", zh: "打开 nsh 页面失败" }, e));
+      }
+    };
+
     // 传文件：upload 是正在收分片的那个，同一连接同一时间只有一个；收齐后交给 adb（长任务队列里排队），位置马上让出
     // 写文件按到达顺序串在 chain 上，chain 自己不会失败
     type Upload = {
@@ -1859,6 +1914,12 @@ export async function startServer(opts: {
           navigate(m.rid, m.socket, m.id, m.address).catch((e: Error) =>
             send(ws, { t: "navigate", rid: m.rid, ok: false, error: textOf(e) }),
           );
+          break;
+        case "nshApps":
+          nshApps(m.rid).catch((e: Error) => send(ws, { t: "nshApps", rid: m.rid, apps: [], error: textOf(e) }));
+          break;
+        case "nshOpen":
+          nshOpen(m.rid, m.pkg, m.id, m.port).catch((e: Error) => send(ws, { t: "nshOpen", rid: m.rid, ok: false, error: textOf(e) }));
           break;
         case "reboot":
           void reboot();

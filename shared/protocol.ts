@@ -20,8 +20,9 @@ export const PROTOCOL_VERSION = 1;
  * 9：iOS 模拟器的 upload 装 App（.app 打成的 tar、.zip、.ipa）。
  * 10：hello 的 lang 和 lang 消息：网关按页面的语言发文字（没说时中文）。
  * 11：iOS 模拟器能旋转（caps.rotate），折叠机能开合铰链（caps.hinge、hinge 消息）。
+ * 12：nshApps / nshOpen（App 里的 nsh 页面，可连本机 nsh dev）；日志过滤条件的 tag。
  */
-export const GATEWAY_LEVEL = 11;
+export const GATEWAY_LEVEL = 12;
 
 /** logcatRead 一次最多要多少行（WebMCP 的 droidpier_read_logcat）。 */
 export const LOGCAT_READ_MAX = 1000;
@@ -318,6 +319,12 @@ export type WebViewPage = {
   rect?: { x: number; y: number; width: number; height: number };
 };
 
+/** App 安装包里内置的一个 nsh 包（assets/nsh-pkg/*.nshpkg 的文件头）。 */
+export type NshPackage = { id: string; name: string; version: string; build: number };
+
+/** 一个带内置 nsh 包的 App。 */
+export type NshApp = { pkg: string; packages: NshPackage[] };
+
 /** 设备顺时针转过的角度。 */
 export type Rotation = 0 | 90 | 180 | 270;
 
@@ -358,6 +365,10 @@ export type ClientMsg =
   | { t: "webviews"; rid: number }
   | { t: "inspect"; rid: number; socket: string; id: string }
   | { t: "navigate"; rid: number; socket: string; id: string; address: string }
+  /** 列出带内置 nsh 包的 App；回复同 rid 的 nshApps。 */
+  | { t: "nshApps"; rid: number }
+  /** 在 App pkg 里打开 nsh 包 id；带 port 时让它连本机这个端口上的 nsh dev（网关先 adb reverse）。 */
+  | { t: "nshOpen"; rid: number; pkg: string; id: string; port?: number }
   /** DevTools 选择元素模式下（收到 inspectMode on 且 mapped）代替触摸发：坐标同 touch，move 高亮、down + up 选中。 */
   | { t: "inspectPointer"; kind: "move" | "down" | "up"; x: number; y: number }
   /** 页面列表里悬停到某个页面时 on=true，移开时 false：网关把那个页面在屏幕上整个高亮（像 Safari「开发」菜单那样）。 */
@@ -451,6 +462,9 @@ export type ServerMsg =
   | { t: "inspect"; rid: number; hint: string }
   | { t: "inspect"; rid: number; error: string; code?: AdbErrorCode }
   | { t: "navigate"; rid: number; ok: boolean; href?: string; title?: string; bridge?: boolean; error?: string; code?: AdbErrorCode }
+  /** error：没读到列表，apps 为空不代表没有。 */
+  | { t: "nshApps"; rid: number; apps: NshApp[]; error?: string; code?: AdbErrorCode }
+  | { t: "nshOpen"; rid: number; ok: boolean; error?: string; code?: AdbErrorCode }
   | { t: "renameAvd"; rid: number; ok: boolean; error?: string }
   | { t: "deleteAvd"; rid: number; ok: boolean; error?: string }
   /**
@@ -581,6 +595,14 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     case "navigate":
       if (!isNum(o.rid) || !isStr(o.socket) || !isStr(o.id) || !isStr(o.address)) return null;
       return o as ClientMsg;
+    case "nshApps":
+      return isNum(o.rid) ? { t: "nshApps", rid: o.rid } : null;
+    case "nshOpen": {
+      // pkg、id 会拼进 adb shell 的 am start 命令：只收包名的写法
+      const port = o.port === undefined ? undefined : Number.isInteger(o.port) && (o.port as number) >= 1 && (o.port as number) <= 65535 ? (o.port as number) : null;
+      if (!isNum(o.rid) || !isPkgName(o.pkg) || !isPkgName(o.id) || port === null) return null;
+      return { t: "nshOpen", rid: o.rid, pkg: o.pkg, id: o.id, ...(port === undefined ? {} : { port }) };
+    }
     case "inspectPointer":
       if (!["move", "down", "up"].includes(o.kind as string) || !isNum(o.x) || !isNum(o.y)) return null;
       return { t: "inspectPointer", kind: o.kind as "move" | "down" | "up", x: o.x, y: o.y };
@@ -636,12 +658,19 @@ export function parseClientMsg(raw: string): ClientMsg | null {
 
 const LOG_LEVELS: readonly LogLevel[] = ["V", "D", "I", "W", "E", "F"];
 
-/** 包名只认 Android 包名的字符；text 截到 200 字符。 */
+/** Android 包名的写法（nsh 包的 id 也是这样）：会拼进 adb shell 命令，只认这些字符。 */
+export function isPkgName(v: unknown): v is string {
+  return isStr(v) && v.length <= 200 && /^[A-Za-z][\w.]*$/.test(v);
+}
+
+/** 包名只认 Android 包名的字符；text 截到 200 字符；tag 截到 100 字符，空的不带。 */
 /** 校验页面发来的日志过滤条件（WebMCP 工具发请求前也用它，免得发出网关会丢掉的消息）。 */
 export function parseLogFilter(v: unknown): LogFilter | null {
   if (typeof v !== "object" || v === null) return null;
   const f = v as Record<string, unknown>;
-  const pkg = f.pkg === null ? null : isStr(f.pkg) && f.pkg.length <= 200 && /^[A-Za-z][\w.]*$/.test(f.pkg) ? f.pkg : undefined;
+  const pkg = f.pkg === null ? null : isPkgName(f.pkg) ? f.pkg : undefined;
   if (pkg === undefined || !LOG_LEVELS.includes(f.level as LogLevel) || !isStr(f.text)) return null;
-  return { pkg, level: f.level as LogLevel, text: f.text.slice(0, 200) };
+  if (f.tag !== undefined && !isStr(f.tag)) return null;
+  const tag = isStr(f.tag) ? f.tag.slice(0, 100) : "";
+  return { pkg, level: f.level as LogLevel, text: f.text.slice(0, 200), ...(tag ? { tag } : {}) };
 }

@@ -32,6 +32,9 @@ gateway/src/     The gateway (runs on Node 22.6+ directly from TypeScript; bundl
                    webinspectord_sim, shown in the system's WebInspectorUI (served under /webinspector/)
   webviews.ts, cdp.ts, devtools-proxy.ts, reverse.ts   H5 debugging: list WebView pages, drive them over CDP,
                    proxy the DevTools frontend, adb reverse to a local dev server
+  nsh.ts           nsh pages inside an app: list the nsh packages built into its APK, open one in the Longbridge
+                   app's exported container, optionally pointed at a local `nsh dev` (no DevTools: nsh draws
+                   native views and runs QuickJS)
   shared-channel.ts, webkit-cdp.ts   One debugging channel per iOS page shared by the page's WebInspectorUI and
                    MCP (WebKit takes one channel per page), and that channel wrapped as a CdpClient
   mcp.ts, mcp-tools.ts, mcp-socket.ts   MCP for AI clients: JSON-RPC, the tools (device, H5 pages, evaluate,
