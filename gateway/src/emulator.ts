@@ -52,7 +52,7 @@ export interface EmulatorSession {
   reboot(): Promise<void>;
   /** 截图并返回 PNG Buffer。 */
   screenshot(): Promise<Buffer>;
-  /** 方向变了时回调，不管是 rotate() 转的，还是在别处（模拟器窗口、其他 gRPC 客户端）转的。 */
+  /** 方向变了时回调，不管是 rotate() 转的，还是在别处（模拟器窗口、其他 gRPC 客户端）转的。折叠机换屏后只有 device 尺寸变了、方向没变时也回调。 */
   onRotation(cb: (r: Rotation) => void): void;
   onClosed(cb: () => void): void;
   close(): void;

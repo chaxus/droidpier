@@ -220,7 +220,7 @@ export async function connectPhone(id: string, deps: PhoneDeps): Promise<DeviceS
   const parser = createVideoParser((e) => {
     if (e.kind === "meta") log(`已连接 ${id}（${e.name}）`);
     else if (e.kind === "session") {
-      const before = { rotation: session.rotation, ...size };
+      const before = { rotation: session.rotation, device: session.device, ...size };
       size = { width: e.width, height: e.height };
       session.device = { width: Math.min(e.width, e.height), height: Math.max(e.width, e.height) };
       session.rotation = rotationOf(e.width, e.height);
@@ -235,7 +235,10 @@ export async function connectPhone(id: string, deps: PhoneDeps): Promise<DeviceS
         const f = onFirstSession;
         onFirstSession = null;
         f();
-      } else if (session.rotation !== before.rotation) for (const cb of rotationCbs) cb(session.rotation);
+      } else if (session.rotation !== before.rotation || session.device.width !== before.device.width || session.device.height !== before.device.height) {
+        // 折叠屏换到另一块屏时方向可以不变、只有尺寸变：也要通知，网关按新尺寸重发 ready（server.ts 的 watch）
+        for (const cb of rotationCbs) cb(session.rotation);
+      }
     } else if (e.kind === "packet") {
       const p: VideoPacket = { config: e.config, key: e.key, data: e.data, width: size.width, height: size.height };
       if (p.config) lastConfig = p;

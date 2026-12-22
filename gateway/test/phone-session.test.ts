@@ -161,6 +161,19 @@ test("会话包宽高从竖变横时回调 onRotation(90)，device 不变", asyn
   assert.deepEqual(s.device, { width: 864, height: 1920 });
 });
 
+test("折叠屏换屏：方向没变、只有尺寸变了也通知；重发一样的会话包（请求关键帧时会来）不通知", async () => {
+  const f = fakes();
+  const s = await connectPhone("R5CT30ABCDE", f.deps);
+  const seen: unknown[] = [];
+  s.onRotation((r) => seen.push([r, s.device]));
+  f.video.feed(session(1848, 1920));
+  await tick();
+  assert.deepEqual(seen, [[0, { width: 1848, height: 1920 }]]);
+  f.video.feed(session(1848, 1920));
+  await tick();
+  assert.equal(seen.length, 1);
+});
+
 test("服务端退出 → onClosed 一次，移除 forward 并释放端口", async () => {
   const f = fakes();
   const s = await connectPhone("R5CR10WN52H", f.deps);
