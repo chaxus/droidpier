@@ -113,6 +113,25 @@ test("subscribe / setFilter 先用 reset 回放缓冲里匹配的最近行（至
   hub.close();
 });
 
+test("改过滤条件时还没推出去的行只出现一次：回放里有了，下一批不再推；之后的新行照常推", async () => {
+  const f = fakes();
+  const hub = createLogcatHub(f.deps);
+  const a = collector();
+  const b = collector();
+  const s = hub.subscribe("R5", ALL, a.cb);
+  hub.subscribe("R5", ALL, b.cb);
+  await sleep(5);
+  f.push("R5", line(1, "T", "one"));
+  s.setFilter({ ...ALL, text: "o" });
+  await sleep(0);
+  f.push("R5", line(1, "T", "two"));
+  await sleep(30);
+  const since = a.batches.findLastIndex((x) => x.reset);
+  assert.deepEqual(a.batches.slice(since).flatMap((x) => x.lines.map((l) => l.msg)), ["one", "two"]);
+  assert.deepEqual(b.all().map((l) => l.msg), ["one", "two"]);
+  hub.close();
+});
+
 test("缓冲超过 keep 丢最旧的", async () => {
   const f = fakes({ keep: 3, replay: 100 });
   const hub = createLogcatHub(f.deps);

@@ -39,6 +39,8 @@ type Sub = {
   learned: Set<number>;
   /** pid 还没查回来时不推新行；查回来后从缓冲里回放，期间的行不会丢。 */
   ready: boolean;
+  /** 回放时缓冲里最后一行的序号：到它为止的行回放里已经给过（或被过滤掉），下一批不再推。 */
+  replayed: number;
   gen: number;
   closed: boolean;
   pidTimer?: ReturnType<typeof setTimeout>;
@@ -73,7 +75,7 @@ export function createLogcatHub(deps: LogcatDeps) {
     if (d.buf.length > keep) d.buf.splice(0, d.buf.length - keep);
     for (const s of d.subs) {
       if (!s.ready) continue;
-      const lines = fresh.filter((l) => matchLog(l, { pids: s.pids, level: s.filter.level, text: s.filter.text, tag: s.filter.tag }));
+      const lines = fresh.filter((l) => l.n > s.replayed && matchLog(l, { pids: s.pids, level: s.filter.level, text: s.filter.text, tag: s.filter.tag }));
       if (lines.length) s.onBatch(lines, false);
     }
   };
@@ -141,6 +143,7 @@ export function createLogcatHub(deps: LogcatDeps) {
       if (s.closed || s.gen !== gen) return;
       s.pids = set && new Set([...set, ...s.learned]);
       s.ready = true;
+      s.replayed = d.buf.at(-1)?.n ?? 0;
       const out: LogLine[] = [];
       for (let i = d.buf.length - 1; i >= 0 && out.length < replay; i--) {
         if (matchLog(d.buf[i], { pids: s.pids, level: f.level, text: f.text, tag: f.tag })) out.push(d.buf[i]);
@@ -172,7 +175,7 @@ export function createLogcatHub(deps: LogcatDeps) {
         devices.set(id, d);
       }
       const dev = d;
-      const s: Sub = { filter: f, pids: null, learned: new Set(), ready: false, gen: 0, closed: false, onBatch };
+      const s: Sub = { filter: f, pids: null, learned: new Set(), ready: false, replayed: 0, gen: 0, closed: false, onBatch };
       dev.subs.add(s);
       if (!dev.proc && !dev.restartTimer) start(id, dev);
       apply(id, dev, s, f);
