@@ -2009,10 +2009,15 @@ export async function startServer(opts: {
   });
   const addr = http.address();
   gatewayPort = typeof addr === "object" && addr ? addr.port : opts.port;
-  // MCP 的当前设备：页面还显示着的那台；没有页面开着时用网关手上的会话
+  // MCP 的当前设备：页面还显示着的那台；没有页面开着时用网关手上的会话。
+  // 用户选的真机掉线时 getSession 会找来一台模拟器，不能当成那台真机去操作：当作没有设备
   const mcpSession = async () => {
     const shown = lastShown && live().some((c) => c.session === lastShown) ? lastShown : null;
-    return shown ?? (await opts.getSession().catch(() => null));
+    if (shown) return shown;
+    // 选过的真机不在：连 getSession 都不调，它会去连模拟器
+    if (pinned && !usablePhone(pinned)) return null;
+    const s = await opts.getSession().catch(() => null);
+    return pinned && s?.id !== pinned ? null : s;
   };
   const mcpNeed = async () => {
     const s = await mcpSession();

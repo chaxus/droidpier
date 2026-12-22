@@ -3438,6 +3438,51 @@ test("mcp（Android）：当前设备是页面上显示的那台；列页面、�
   assert.ok(f.calls.includes("cdp ws://127.0.0.1:9300/devtools/page/p1"), f.calls.join("\n"));
 });
 
+test("mcp：选中的真机掉线后当作没有设备，不改去操作模拟器；插回后又是那台真机", async (t) => {
+  const phone = new FakePhone();
+  const p = fakePhones([PHONE_OK]);
+  let asked = 0;
+  const { srv, connect } = await setup(t, null, async () => (asked++, new FakeSession()), fakeAvd({ [phone.id]: phone }).ops, undefined, undefined, { phones: p.ops });
+  const c = await connect();
+  hello(c);
+  await until(() => c.msgs.some((m) => m.t === "ready"));
+  c.ws.send(JSON.stringify({ t: "use", name: phone.id }));
+  await until(() => c.msgs.some((m) => m.t === "ready" && m.kind === "phone"));
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+  phone.fireClosed();
+  p.set([{ ...PHONE_OK, state: "offline" }]);
+  await until(() => c.msgs.some((m) => m.t === "status" && m.state === "phone-closed"));
+  asked = 0;
+  assert.equal(await srv.mcp.current(), null);
+  await assert.rejects(srv.mcp.screenshot(), /没有连接设备/);
+  assert.equal(asked, 0, "不应该去连模拟器");
+  p.set([PHONE_OK]);
+  await until(() => c.msgs.filter((m) => m.t === "ready" && m.kind === "phone").length === 2);
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+});
+
+test("mcp：选中真机后页面都关了，仍然是网关手上的那台真机", async (t) => {
+  const phone = new FakePhone();
+  let held: EmulatorSession = new FakeSession();
+  const fa = fakeAvd({ [phone.id]: phone });
+  const use = fa.ops.use;
+  fa.ops.use = async (name) => {
+    const s = await use(name);
+    if (s) held = s;
+    return s;
+  };
+  const { srv, connect } = await setup(t, null, async () => held, fa.ops, undefined, undefined, { phones: fakePhones([PHONE_OK]).ops });
+  const c = await connect();
+  hello(c);
+  await until(() => c.msgs.some((m) => m.t === "ready"));
+  c.ws.send(JSON.stringify({ t: "use", name: phone.id }));
+  await until(() => c.msgs.some((m) => m.t === "ready" && m.kind === "phone"));
+  c.ws.close();
+  await c.closed;
+  await sleep(30);
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+});
+
 test("mcp（iOS）：页面里的调试界面开着时，MCP 和它共用同一条调试通道，各自的回话不串", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "webinspector-"));
   await writeFile(join(dir, "Main.html"), "<html></html>");
