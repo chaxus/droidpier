@@ -22,6 +22,8 @@ export function createRenderer(canvas: HTMLCanvasElement, onDraw: (tsMs: number 
   put(pixels: Uint8Array, width: number, height: number, tsMs: number): void;
   /** 收下帧的所有权：画完或被新帧顶掉时由渲染器 close()。 */
   putVideoFrame(f: VideoFrame): void;
+  /** 换了设备：扔掉收到了还没画的帧，否则它会在新设备连上之后才画出来，被当成新设备的画面。 */
+  dropPending(): void;
   /** 最后画到画布上的那一帧（RGBA，自上而下），还没画过、或最后一帧是视频帧时为 null。 */
   shown(): { pixels: Uint8Array; width: number; height: number } | null;
   /** 最后画到画布上的视频帧（截图用），没有时为 null。 */
@@ -113,6 +115,11 @@ export function createRenderer(canvas: HTMLCanvasElement, onDraw: (tsMs: number 
       latestVideo?.close();
       latestVideo = f;
       schedule();
+    },
+    dropPending() {
+      latest = null;
+      latestVideo?.close();
+      latestVideo = null;
     },
     shown: () => shown,
     shownVideo: () => shownVideo,

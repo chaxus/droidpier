@@ -49,6 +49,8 @@ export type ToolDeps = {
   confirm: (text: string) => boolean;
   /** 真机列表；null 表示旧网关，不支持真机。 */
   phones: () => PhoneInfo[] | null;
+  /** 每次连上设备加一：换了设备、断开重连后，之前的截图不能再用来算坐标。不用 deviceId：两台 AVD 先后用同一个端口时它是一样的。 */
+  connection: () => number;
   /** 当前设备；没连接时为 null。 */
   current: () => { kind: "emulator" | "phone"; deviceId: string } | null;
   /** 当前设备的能力表；null 是旧网关（ready 不带 caps），当模拟器处理。 */
@@ -108,11 +110,12 @@ async function blobBase64(b: Blob) {
 
 /** 工具列表；lastShot 记着最近一次截图，点击和滑动的坐标按它算。 */
 export function createTools(d: ToolDeps): Tool[] {
-  let lastShot: Shot | null = null;
+  let lastShot: (Shot & { connection: number }) | null = null;
   // 旧网关不带能力表：那时只有模拟器，什么都能做
   const can = (k: keyof DeviceCaps) => d.caps()?.[k] ?? true;
   const point = (input: Record<string, unknown>, xk: string, yk: string) => {
     if (!lastShot) throw new Error("Call droidpier_screenshot first; coordinates are in screenshot pixels");
+    if (lastShot.connection !== d.connection()) throw new Error("The device changed or reconnected, call droidpier_screenshot again");
     if (lastShot.rotation !== d.rotation()) throw new Error("Device orientation changed, call droidpier_screenshot again");
     const p = shotToDevice({ x: num(input[xk], xk), y: num(input[yk], yk) }, lastShot, d.device());
     if (!p) throw new Error(`Coordinates are outside the screenshot bounds ${lastShot.width}×${lastShot.height}`);
@@ -147,13 +150,15 @@ export function createTools(d: ToolDeps): Tool[] {
       async execute() {
         if (!d.connected()) return NO_DEVICE;
         let s: Awaited<ReturnType<ToolDeps["snapshot"]>>;
+        // 截图要等编码，先记下是哪次连接：等的时候换了设备，这张图就不能用来点
+        const connection = d.connection();
         try {
           s = await d.snapshot();
         } catch (e) {
           return { ok: false, error: `Screenshot failed: ${(e as Error).message}` };
         }
         if (!s) return { ok: false, error: "No frame available yet, try again in a moment" };
-        lastShot = { width: s.width, height: s.height, rotation: d.rotation() };
+        lastShot = { width: s.width, height: s.height, rotation: d.rotation(), connection };
         return { ok: true, width: s.width, height: s.height, rotation: lastShot.rotation, mimeType: "image/jpeg", data: await blobBase64(s.jpeg) };
       },
     },
