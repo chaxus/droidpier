@@ -3501,6 +3501,29 @@ test("indicatePage：整页高亮画着时转屏，旧位置的框马上清掉",
 
 // ─────────────── MCP ───────────────
 
+test("页面收得慢时切换设备：上一台还排着没发的帧不会跟在新设备的 ready 后面", async (t) => {
+  const emu = new FakeSession();
+  const phone = new FakePhone();
+  const { connect } = await setup(t, emu, undefined, fakeAvd({ [phone.id]: phone }).ops, undefined, undefined, { phones: fakePhones([PHONE_OK]).ops });
+  const c = await connect();
+  const order: string[] = [];
+  c.ws.on("message", (d, bin) => {
+    if (bin) order.push("frame");
+    else { const m = JSON.parse(d.toString()); if (m.t === "ready") order.push(m.deviceId); }
+  });
+  hello(c);
+  await until(() => order.length === 1 && emu.subs.length > 0);
+  // 页面停着不收：第一帧（10 MB）堵在路上，第二帧排队
+  c.ws.pause();
+  for (const seq of [1, 2]) for (const s of emu.subs) s.onFrame({ seq, width: 1080, height: 2340, tsMs: 0 }, Buffer.alloc(1080 * 2340 * 4));
+  c.ws.send(JSON.stringify({ t: "use", name: phone.id }));
+  await sleep(50);
+  c.ws.resume();
+  await until(() => order.includes(phone.id));
+  await sleep(100);
+  assert.deepEqual(order, [emu.id, "frame", phone.id]);
+});
+
 test("mcp（Android）：当前设备是页面上显示的那台；列页面、连页面走同一套 WebView 调试", async (t) => {
   const { srv, f } = await debugSetup(t);
   assert.deepEqual(await srv.mcp.current(), { id: "emulator-5554", name: "Pixel_5_API_34", platform: "android", kind: "emulator", width: 1080, height: 2340 });

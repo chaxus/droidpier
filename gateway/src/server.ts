@@ -1065,6 +1065,8 @@ export async function startServer(opts: {
       lastShown = s;
       // 按着的手指属于旧会话，新会话里没有按下
       lastTouch = null;
+      // 上一台还排着没发的帧不能跟在 ready 后面发出去，页面会当成这台的画面
+      slot.take();
       watch(s);
       conn.sentDevice = { ...s.device };
       send(ws, { t: "ready", version: PROTOCOL_VERSION, device: s.device, serial: s.serial, deviceId: s.id, kind: s.kind, caps: s.caps });

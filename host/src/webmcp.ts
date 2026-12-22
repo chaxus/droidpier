@@ -49,7 +49,7 @@ export type ToolDeps = {
   confirm: (text: string) => boolean;
   /** 真机列表；null 表示旧网关，不支持真机。 */
   phones: () => PhoneInfo[] | null;
-  /** 每次连上设备加一：换了设备、断开重连后，之前的截图不能再用来算坐标。不用 deviceId：两台 AVD 先后用同一个端口时它是一样的。 */
+  /** 网关每报一次设备就绪（ready）加一：换了设备、断开重连、折叠机换屏后，之前的截图不能再用来算坐标。不用 deviceId：两台 AVD 先后用同一个端口时它是一样的。 */
   connection: () => number;
   /** 当前设备；没连接时为 null。 */
   current: () => { kind: "emulator" | "phone"; deviceId: string } | null;
@@ -150,15 +150,17 @@ export function createTools(d: ToolDeps): Tool[] {
       async execute() {
         if (!d.connected()) return NO_DEVICE;
         let s: Awaited<ReturnType<ToolDeps["snapshot"]>>;
-        // 截图要等编码，先记下是哪次连接：等的时候换了设备，这张图就不能用来点
+        // 截图要等编码，先记下是哪次连接、什么方向：等的时候可能换设备、转屏
         const connection = d.connection();
+        const rotation = d.rotation();
         try {
           s = await d.snapshot();
         } catch (e) {
           return { ok: false, error: `Screenshot failed: ${(e as Error).message}` };
         }
         if (!s) return { ok: false, error: "No frame available yet, try again in a moment" };
-        lastShot = { width: s.width, height: s.height, rotation: d.rotation(), connection };
+        if (connection !== d.connection()) return { ok: false, error: "The device changed or reconnected while taking the screenshot, try again" };
+        lastShot = { width: s.width, height: s.height, rotation, connection };
         return { ok: true, width: s.width, height: s.height, rotation: lastShot.rotation, mimeType: "image/jpeg", data: await blobBase64(s.jpeg) };
       },
     },

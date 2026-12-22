@@ -19,28 +19,35 @@ const videoFrame = () => {
   return f;
 };
 
-test("dropPending：还没画的旧帧不再画，之后来的新帧照常画", (t) => {
+test("forget：画过的旧帧不再给截图，还没画的不再画，之后来的新帧照常画", (t) => {
   const { r, draws, flush } = setup(t);
   r.put(new Uint8Array(16), 2, 2, 1);
-  r.dropPending();
   flush();
-  assert.deepEqual(draws, []);
-  assert.equal(r.shown(), null);
+  assert.ok(r.shown());
   r.put(new Uint8Array(16), 2, 2, 2);
+  r.forget();
+  assert.equal(r.shown(), null);
   flush();
-  assert.deepEqual(draws, [2]);
+  assert.deepEqual(draws, [1]);
+  assert.equal(r.shown(), null);
+  r.put(new Uint8Array(16), 2, 2, 3);
+  flush();
+  assert.deepEqual(draws, [1, 3]);
+  assert.ok(r.shown());
 });
 
-test("dropPending：还没画的视频帧要释放，已经画上的那帧不动", (t) => {
+test("forget：视频帧不管画没画过都释放，且只释放一次", (t) => {
   const { r, draws, flush } = setup(t);
   const drawn = videoFrame(), waiting = videoFrame();
   r.putVideoFrame(drawn as unknown as VideoFrame);
   flush();
   r.putVideoFrame(waiting as unknown as VideoFrame);
-  r.dropPending();
+  r.forget();
   flush();
   assert.deepEqual(draws, [null]);
+  assert.equal(r.shownVideo(), null);
+  r.putVideoFrame(videoFrame() as unknown as VideoFrame);
+  flush();
   assert.equal(waiting.closed, 1);
-  assert.equal(drawn.closed, 0);
-  assert.equal(r.shownVideo(), drawn);
+  assert.equal(drawn.closed, 1);
 });
