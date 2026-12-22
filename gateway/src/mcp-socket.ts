@@ -4,13 +4,15 @@
 import net from "node:net";
 import { chmod, mkdir, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { Readable, Writable } from "node:stream";
 
-/** 按行切：每行交给 onLine，最后不完整的一行留着等下一段。 */
+/** 按行切：每行交给 onLine，最后不完整的一行留着等下一段。一个汉字的字节可能分在两段里，用 StringDecoder 接起来。 */
 function lines(onLine: (l: string) => void) {
+  const utf8 = new StringDecoder("utf8");
   let buf = "";
   return (d: Buffer | string) => {
-    buf += d.toString();
+    buf += typeof d === "string" ? d : utf8.write(d);
     const parts = buf.split("\n");
     buf = parts.pop()!;
     for (const p of parts) if (p.trim()) onLine(p);

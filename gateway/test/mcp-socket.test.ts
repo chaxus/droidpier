@@ -63,6 +63,25 @@ test("listenMcp：同一条连接上的请求并发处理，慢的不挡快的",
   }
 });
 
+test("一个汉字的字节分在两段里到达：收和回都不变成乱码", async () => {
+  const path = join(await tmp(), "m.sock");
+  const srv = await listenMcp({ path, handle: echo, log: () => {} });
+  const sock = net.connect(path);
+  try {
+    await new Promise((r) => sock.once("connect", r));
+    const reply = new Promise<Buffer>((r) => sock.once("data", r));
+    const bytes = Buffer.from("你好\n");
+    sock.write(bytes.subarray(0, 1));
+    // 隔一会儿再发，免得两次 write 合成一段到达
+    await new Promise((r) => setTimeout(r, 30));
+    sock.write(bytes.subarray(1));
+    assert.equal((await reply).toString(), "re:你好\n");
+  } finally {
+    sock.destroy();
+    await srv!.close();
+  }
+});
+
 test("listenMcp：上次留下的 socket 文件删掉重建；另一个网关正在用时不抢，返回 null", async () => {
   const path = join(await tmp(), "m.sock");
   await writeFile(path, "");
