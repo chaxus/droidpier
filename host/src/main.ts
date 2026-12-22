@@ -312,12 +312,12 @@ export async function createHost(player: Player) {
     onReady: (d, sn, extra) => {
       connection++;
       // 换了设备（或重连）：旧画面不算这台的
-      if (extra.deviceId !== deviceId) {
-        painted = false;
-        renderer.forget();
-      }
+      if (extra.deviceId !== deviceId) painted = false;
+      // 折叠机换到另一块屏时还是同一台设备，只有尺寸变了：旧屏的画面也不能再用
+      const changed = extra.deviceId !== deviceId || d.width !== device.width || d.height !== device.height;
+      if (changed) renderer.forget();
       // 换了设备：旧的解码器和它的配置包都不能再用
-      if (extra.deviceId !== deviceId || extra.kind !== "phone") video.close();
+      if (changed || extra.kind !== "phone") video.close();
       device = d;
       serial = sn;
       deviceId = extra.deviceId ?? (sn ? `emulator-${sn}` : "");
