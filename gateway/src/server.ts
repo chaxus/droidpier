@@ -1565,7 +1565,7 @@ export async function startServer(opts: {
         if (iosList) send(ws, { t: "iosSims", list: iosList });
         if (pinned) {
           // 掉线期间新开的页面不能被 getSession() 接到模拟器上
-          const s = liveSession(pinned);
+          const s = liveSession(pinned) ?? pinnedSession;
           if (s) attach(s);
           else {
             send(ws, { t: "status", state: rebooting?.id === pinned ? "rebooting" : "phone-closed" });

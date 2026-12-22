@@ -3549,7 +3549,7 @@ test("mcp：插回后页面重连失败过一次，MCP 连上时在等的页面�
   await until(() => c.msgs.filter((m) => m.t === "ready" && m.kind === "phone").length === 2);
 });
 
-test("mcp：新开的页面没连上真机、而网关手上有它的会话时，下一次 MCP 调用把页面接上", async (t) => {
+test("mcp：页面都关了、MCP 还连着选中的真机时，新开的页面直接接上，不重新连接", async (t) => {
   const phone = new FakePhone();
   const fa = fakeAvd({ [phone.id]: phone });
   const { srv, connect } = await setup(t, null, async () => new FakeSession(), fa.ops, undefined, undefined, { phones: fakePhones([PHONE_OK]).ops });
@@ -3561,12 +3561,13 @@ test("mcp：新开的页面没连上真机、而网关手上有它的会话时�
   a.ws.close();
   await a.closed;
   await sleep(30);
-  fa.ops.use = async () => { throw new Error("scrcpy 起不来"); };
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+  const calls = fa.calls.length;
   const b = await connect();
   hello(b);
-  await until(() => b.msgs.some((m) => m.t === "error"));
-  assert.equal((await srv.mcp.current())?.id, phone.id);
   await until(() => b.msgs.some((m) => m.t === "ready" && m.deviceId === phone.id));
+  assert.equal(b.msgs.some((m) => m.t === "status"), false);
+  assert.equal(fa.calls.length, calls);
 });
 
 test("mcp（iOS）：页面里的调试界面开着时，MCP 和它共用同一条调试通道，各自的回话不串", async (t) => {
