@@ -1863,7 +1863,8 @@ export async function startServer(opts: {
             send(ws, { t: "stopAvd", rid: m.rid, ok: false, error: DELETING });
             break;
           }
-          const failed = await stopByName(m.name);
+          // 读设备列表也可能失败（emulator 命令出错）：回给页面，不能让它变成没人接的 rejection，那会让整个网关退出
+          const failed = await stopByName(m.name).catch((e: Error) => withReason({ en: "Stop failed", zh: "停止失败" }, e));
           log(failed === null ? `已停止设备 ${m.name}` : `停止设备 ${m.name} 失败：${failed.zh}`);
           send(ws, { t: "stopAvd", rid: m.rid, ok: failed === null, ...(failed === null ? {} : { error: failed }) });
           break;
