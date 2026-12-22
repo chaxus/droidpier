@@ -119,6 +119,46 @@ test("console_logs（Android）：连上后开 Runtime 收集 console 和未捕�
   assert.equal(more.next, 3);
 });
 
+test("console_logs：一次放不下时先给旧的，next 停在没给的那条，照着 next 取能取全；单条太长只截这一条", async () => {
+  const s = setup(false);
+  await s.run("console_logs");
+  const log = (value: string) => s.f.emit("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value }] });
+  for (let i = 0; i < 120; i++) log(`${i}:${"x".repeat(1000)}`);
+  log("y".repeat(200_000));
+  log("last");
+  const seen: string[] = [];
+  let since = 0;
+  for (let calls = 0; ; calls++) {
+    assert.ok(calls < 10, "一直没取完");
+    const out = JSON.parse(text(await s.run("console_logs", { since })));
+    for (const l of out.logs) seen.push(l.text);
+    since = out.next;
+    if (!out.more) break;
+  }
+  assert.equal(seen.length, 122);
+  assert.deepEqual(seen.slice(0, 120).map((x) => x.split(":")[0]), Array.from({ length: 120 }, (_, i) => String(i)));
+  assert.match(seen[120], /^y+…（共 200000 字，已截断）$/);
+  assert.equal(seen[121], "last");
+});
+
+test("console_logs：一条日志转义后变长、脚本地址很长时，结果仍在上限附近", async () => {
+  const a = setup(false);
+  await a.run("console_logs");
+  for (const value of ['{"a":"b"}'.repeat(10_000), "\u0001".repeat(60_000)]) a.f.emit("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value }] });
+  for (const since of [0, 1]) {
+    const raw = text(await a.run("console_logs", { since }));
+    assert.ok(raw.length < 51_000, String(raw.length));
+    assert.match(JSON.parse(raw).logs[0].text, /已截断/);
+  }
+  const i = setup(true);
+  await i.run("console_logs", {});
+  i.f.emit("Console.messageAdded", { message: { level: "log", text: "hi", url: `data:text/javascript,${"x".repeat(400_000)}`, line: 3 } });
+  const raw = text(await i.run("console_logs", {}));
+  assert.ok(raw.length < 51_000, String(raw.length));
+  assert.equal(JSON.parse(raw).logs[0].text, "hi");
+  assert.match(JSON.parse(raw).logs[0].source, /^data:text\/javascript,x+…:3$/);
+});
+
 test("console_logs（iOS）：开 Console 域，收 Console.messageAdded", async () => {
   const s = setup(true);
   await s.run("console_logs", {});

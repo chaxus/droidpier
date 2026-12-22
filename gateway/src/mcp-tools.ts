@@ -37,6 +37,32 @@ type PageLink = { device: string; cdp: CdpClient; webkit: boolean; logs: Log[]; 
 
 const pageKey = (p: WebViewPage) => `${p.socket}/${p.id}`;
 const clip = (s: string) => (s.length > RESULT_MAX ? `${s.slice(0, RESULT_MAX)}…（共 ${s.length} 字，已截断）` : s);
+// iOS 的 source 是脚本地址，data: 地址可以有几十万字；截短时留着末尾的行号
+const SOURCE_MAX = 500;
+/** 一条日志写成 JSON 后不超过 RESULT_MAX：按转义后的长度算（引号、控制字符会变长），超了就把 text 截短。 */
+function fitLog(x: Log): Log {
+  const source = x.source && x.source.length > SOURCE_MAX ? `${x.source.slice(0, SOURCE_MAX)}…${/:\d+$/.exec(x.source)?.[0] ?? ""}` : x.source;
+  let one: Log = { ...x, ...(source ? { source } : {}) };
+  let keep = x.text.length;
+  for (let size = JSON.stringify(one).length; size > RESULT_MAX; size = JSON.stringify(one).length) {
+    keep = Math.max(0, Math.floor((keep * RESULT_MAX) / size) - 100);
+    one = { ...one, text: `${x.text.slice(0, keep)}…（共 ${x.text.length} 字，已截断）` };
+  }
+  return one;
+}
+/** 从 since 起取日志，旧的在前，日志总长到 RESULT_MAX 为止；没取完时 more 为 true，next 是下一条没给的。 */
+function logsFrom(l: PageLink, since: number): { next: number; more?: true; logs: Log[] } {
+  const logs: Log[] = [];
+  let size = 0;
+  for (const x of l.logs) {
+    if (x.seq < since) continue;
+    const one = fitLog(x);
+    size += JSON.stringify(one).length + 1;
+    if (logs.length && size > RESULT_MAX) return { next: x.seq, more: true, logs };
+    logs.push(one);
+  }
+  return { next: l.next, logs };
+}
 const textOf = (s: string): McpContent[] => [{ type: "text", text: s }];
 
 /** console 参数或结果的一个值（RemoteObject）写成一段字。 */
@@ -164,12 +190,12 @@ export function createMcpTools(deps: McpDeps): McpTool[] {
     },
     {
       name: "console_logs",
-      description: `H5 页面的 console 输出和未捕获的异常（从第一次连上这个页面开始收，留最近 ${LOG_KEEP} 条）。since 填上次返回的 next 只取新的。`,
+      description: `H5 页面的 console 输出和未捕获的异常（从第一次连上这个页面开始收，留最近 ${LOG_KEEP} 条），旧的在前。since 填上次返回的 next 只取新的；返回里有 more 时还没取完，用 next 接着取。`,
       inputSchema: { type: "object", properties: { ...pageArg, since: { type: "number", description: "只要序号不小于它的日志" } } },
       run: async (args) => {
         const l = await link(args.page);
         const since = typeof args.since === "number" ? args.since : 0;
-        return textOf(clip(JSON.stringify({ next: l.next, logs: l.logs.filter((x) => x.seq >= since) })));
+        return textOf(JSON.stringify(logsFrom(l, since)));
       },
     },
     {
