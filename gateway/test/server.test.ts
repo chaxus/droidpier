@@ -3498,17 +3498,12 @@ test("mcp：选中的真机掉线后当作没有设备，不改去操作模拟�
   assert.equal((await srv.mcp.current())?.id, phone.id);
 });
 
-test("mcp：选中真机后页面都关了，仍然是网关手上的那台真机", async (t) => {
+test("mcp：选中真机后页面都关了，仍然是那台真机；掉线再插回由 MCP 连回来，同时来的几次调用只连一次", async (t) => {
   const phone = new FakePhone();
-  let held: EmulatorSession = new FakeSession();
+  const p = fakePhones([PHONE_OK]);
+  let asked = 0;
   const fa = fakeAvd({ [phone.id]: phone });
-  const use = fa.ops.use;
-  fa.ops.use = async (name) => {
-    const s = await use(name);
-    if (s) held = s;
-    return s;
-  };
-  const { srv, connect } = await setup(t, null, async () => held, fa.ops, undefined, undefined, { phones: fakePhones([PHONE_OK]).ops });
+  const { srv, connect } = await setup(t, null, async () => (asked++, new FakeSession()), fa.ops, undefined, undefined, { phones: p.ops });
   const c = await connect();
   hello(c);
   await until(() => c.msgs.some((m) => m.t === "ready"));
@@ -3517,7 +3512,61 @@ test("mcp：选中真机后页面都关了，仍然是网关手上的那台真�
   c.ws.close();
   await c.closed;
   await sleep(30);
+  asked = 0;
+  const uses = () => fa.calls.filter((x) => x === `use ${phone.id}`).length;
   assert.equal((await srv.mcp.current())?.id, phone.id);
+  assert.equal(uses(), 1, "会话还在，不用重连");
+  phone.fireClosed();
+  p.set([{ ...PHONE_OK, state: "offline" }]);
+  assert.equal(await srv.mcp.current(), null);
+  p.set([PHONE_OK]);
+  const got = await Promise.all([srv.mcp.current(), srv.mcp.current()]);
+  assert.deepEqual(got.map((x) => x?.id), [phone.id, phone.id]);
+  assert.equal(uses(), 2);
+  assert.equal(asked, 0, "不应该去连模拟器");
+});
+
+test("mcp：插回后页面重连失败过一次，MCP 连上时在等的页面也接上", async (t) => {
+  const phone = new FakePhone();
+  const p = fakePhones([PHONE_OK]);
+  const fa = fakeAvd({ [phone.id]: phone });
+  const { srv, connect } = await setup(t, null, async () => new FakeSession(), fa.ops, undefined, undefined, { phones: p.ops });
+  const c = await connect();
+  hello(c);
+  await until(() => c.msgs.some((m) => m.t === "ready"));
+  c.ws.send(JSON.stringify({ t: "use", name: phone.id }));
+  await until(() => c.msgs.some((m) => m.t === "ready" && m.kind === "phone"));
+  phone.fireClosed();
+  p.set([{ ...PHONE_OK, state: "offline" }]);
+  await until(() => c.msgs.some((m) => m.t === "status" && m.state === "phone-closed"));
+  const use = fa.ops.use;
+  fa.ops.use = async () => { throw new Error("scrcpy 起不来"); };
+  p.set([PHONE_OK]);
+  await until(() => c.msgs.some((m) => m.t === "error" && m.message.includes("重新连接")));
+  assert.equal(await srv.mcp.current(), null);
+  fa.ops.use = use;
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+  await until(() => c.msgs.filter((m) => m.t === "ready" && m.kind === "phone").length === 2);
+});
+
+test("mcp：新开的页面没连上真机、而网关手上有它的会话时，下一次 MCP 调用把页面接上", async (t) => {
+  const phone = new FakePhone();
+  const fa = fakeAvd({ [phone.id]: phone });
+  const { srv, connect } = await setup(t, null, async () => new FakeSession(), fa.ops, undefined, undefined, { phones: fakePhones([PHONE_OK]).ops });
+  const a = await connect();
+  hello(a);
+  await until(() => a.msgs.some((m) => m.t === "ready"));
+  a.ws.send(JSON.stringify({ t: "use", name: phone.id }));
+  await until(() => a.msgs.some((m) => m.t === "ready" && m.kind === "phone"));
+  a.ws.close();
+  await a.closed;
+  await sleep(30);
+  fa.ops.use = async () => { throw new Error("scrcpy 起不来"); };
+  const b = await connect();
+  hello(b);
+  await until(() => b.msgs.some((m) => m.t === "error"));
+  assert.equal((await srv.mcp.current())?.id, phone.id);
+  await until(() => b.msgs.some((m) => m.t === "ready" && m.deviceId === phone.id));
 });
 
 test("mcp（iOS）：页面里的调试界面开着时，MCP 和它共用同一条调试通道，各自的回话不串", async (t) => {
