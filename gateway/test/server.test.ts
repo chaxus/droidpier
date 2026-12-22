@@ -2412,6 +2412,23 @@ test("stopAvd：没在运行的设备回复原因，不去停", async (t) => {
   assert.deepEqual(f.calls, []);
 });
 
+test("stopAvd：读设备列表失败时回复原因，网关和这条连接照常工作", async (t) => {
+  const f = fakeAvd({});
+  const { connect } = await setup(t, new FakeSession(), undefined, f.ops);
+  const c = await connect();
+  hello(c);
+  await until(() => c.msgs.some((m) => m.t === "ready"));
+  const list = f.ops.list;
+  f.ops.list = async () => { throw new Error("emulator 启动失败"); };
+  c.ws.send(JSON.stringify({ t: "stopAvd", rid: 27, name: "A" }));
+  await until(() => c.msgs.some((m) => m.t === "stopAvd"));
+  assert.deepEqual(c.msgs.find((m) => m.t === "stopAvd"), { t: "stopAvd", rid: 27, ok: false, error: "停止失败：emulator 启动失败" });
+  f.ops.list = list;
+  c.ws.send(JSON.stringify({ t: "stopAvd", rid: 28, name: "A" }));
+  await until(() => c.msgs.some((m) => m.t === "stopAvd" && m.rid === 28));
+  assert.equal(c.msgs.find((m) => m.t === "stopAvd" && m.rid === 28).error, "这台设备没有在运行");
+});
+
 test("stopAvd：发了停止但设备一直不停时，等满时间回复超时", async (t) => {
   const f = fakeAvd({});
   f.setRunning("grpc");
