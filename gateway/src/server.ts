@@ -389,7 +389,9 @@ export async function startServer(opts: {
     if (!opts.ios) return void res.writeHead(404).end();
     try {
       if (rel === WEBINSPECTOR_SHIM) {
-        res.writeHead(200, { "content-type": MIME[".js"], "cache-control": "no-store" }).end(await readFile(opts.ios.hostShim));
+        // 先读完再写头：读失败时下面还要能回 404，头写过了再写一次会抛出来，让整个网关退出
+        const shim = await readFile(opts.ios.hostShim);
+        res.writeHead(200, { "content-type": MIME[".js"], "cache-control": "no-store" }).end(shim);
         return;
       }
       const dir = resolve(opts.ios.webInspectorDir);
@@ -435,7 +437,9 @@ export async function startServer(opts: {
       // 带版本号的文件不会变，按 appspot 给的缓存策略缓存
       const cache = r.headers.get("cache-control");
       if (cache) headers["cache-control"] = cache;
-      res.writeHead(200, headers).end(Buffer.from(await r.arrayBuffer()));
+      // 先收完再写头：传到一半断开时还能回 502；头写出去之后再 writeHead 会抛错，没人接，整个网关跟着退出
+      const body = Buffer.from(await r.arrayBuffer());
+      res.writeHead(200, headers).end(body);
     } catch (e) {
       log(`取 DevTools 前端失败：${(e as Error).message}`);
       res.writeHead(502).end();

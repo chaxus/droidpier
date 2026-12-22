@@ -3066,6 +3066,21 @@ test("/devtools-frontend/：只代理 appspot 上带版本号的前端文件，�
   assert.equal(fetched.length, 1);
 });
 
+test("/devtools-frontend/：appspot 传到一半断开时回 502，网关照常服务", async (t) => {
+  const fetchFrontend = (async () =>
+    new Response(new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode("<html>"));
+        c.error(new Error("terminated"));
+      },
+    }))) as unknown as typeof fetch;
+  const { srv, logs } = await setup(t, new FakeSession(), undefined, undefined, undefined, undefined, { fetchFrontend });
+  const url = `http://127.0.0.1:${srv.port}/devtools-frontend/serve_rev/@0123abcd/devtools_app.html`;
+  assert.equal((await fetch(url, { signal: AbortSignal.timeout(2000) })).status, 502);
+  assert.ok(logs.some((l) => l.includes("terminated")), logs.join("\n"));
+  assert.equal((await fetch(`http://127.0.0.1:${srv.port}/healthz`)).status, 200);
+});
+
 test("装了 MuMu 但播放器没打开：mumu 消息带 appClosed；mumuLaunch 交给 MuMu 模块打开播放器", async (t) => {
   const m = fakeMumu([], { appClosed: true });
   const { connect } = await setup(t, new FakeSession(), undefined, undefined, undefined, undefined, { mumu: m.ops });
@@ -3262,6 +3277,11 @@ async function iosInspectorSetup(t: import("node:test").TestContext) {
   const s = await iosSetup(t, { ios: { inspector: () => ({ inspector, version: "27.0", ios: "27.0" }), webInspectorDir: dir, hostShim: shim } });
   return { ...s, port: s.srv.port, sent, push: (m: string) => toFrontend?.(m), closed: () => closed };
 }
+
+test("iOS 调试界面的替身文件读不到时回 404，网关不退出", async (t) => {
+  const { srv } = await iosSetup(t, { ios: { inspector: () => null, webInspectorDir: "/nonexistent", hostShim: "/nonexistent" } });
+  for (let i = 0; i < 2; i++) assert.equal((await fetch(`http://127.0.0.1:${srv.port}/webinspector/droidpier-host.js`, { signal: AbortSignal.timeout(2000) })).status, 404);
+});
 
 test("iOS 会话：webviews 列出 WebKit 页面；inspect 给出网关自己提供的 WebKit 调试界面地址", async (t) => {
   const { c, port } = await iosInspectorSetup(t);
