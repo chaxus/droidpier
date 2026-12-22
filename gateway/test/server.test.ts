@@ -1308,6 +1308,41 @@ test("navigate 超时兜底：connectCdp 挂死时在 navigateTimeoutMs 内返�
   assert.ok(elapsed < 1000, `应在 1s 内超时，实际 ${elapsed}ms`);
 });
 
+test("navigate 超时后调试端口才连上：关掉连接，不再让页面跳转", async (t) => {
+  const f = fakeDebug();
+  const connect = f.deps.connectCdp;
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  f.deps = { ...f.deps, navigateTimeoutMs: 50, connectCdp: async (url) => (await gate, connect(url)) };
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "navigate", rid: 51, socket: PAGE.socket, id: "p1", address: "https://example.com" }));
+  await until(() => !!reply(c, "navigate", 51));
+  assert.equal(reply(c, "navigate", 51).ok, false);
+  open();
+  await until(() => f.calls.includes("cdp close"));
+  await sleep(20);
+  assert.ok(!f.calls.some((x) => x.startsWith("navigate")), f.calls.join("\n"));
+});
+
+test("navigate 超时后才找到页面：不再建 adb reverse，也不去连", async (t) => {
+  const f = fakeDebug();
+  const forDevice = f.deps.forDevice;
+  let found!: () => void;
+  const gate = new Promise<void>((r) => (found = r));
+  f.deps = { ...f.deps, navigateTimeoutMs: 50, forDevice: (id) => {
+    const d = forDevice(id);
+    return { ...d, webviews: { ...d.webviews, list: async () => (await gate, d.webviews.list()) } };
+  } };
+  const { c } = await debugSetup(t, f);
+  c.ws.send(JSON.stringify({ t: "navigate", rid: 52, socket: PAGE.socket, id: "p1", address: "localhost:5173" }));
+  await until(() => !!reply(c, "navigate", 52));
+  assert.equal(reply(c, "navigate", 52).ok, false);
+  found();
+  await until(() => f.calls.some((x) => x.startsWith("list")));
+  await sleep(20);
+  assert.ok(!f.calls.some((x) => /^(ensure|cdp|navigate)/.test(x)), f.calls.join("\n"));
+});
+
 test("/devtools/：带 inspect 签发的票据、Origin 是 appspot 时接通上游", async (t) => {
   const up = await upstream(t);
   const f = fakeDebug();

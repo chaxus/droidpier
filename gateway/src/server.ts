@@ -1249,6 +1249,8 @@ export async function startServer(opts: {
         const port = h.d.webviews.portOf(socket);
         // 设备已切走：旧设备的 reverse 已收掉，不能再建
         if (h.disposed || port === undefined) return fail(PAGE_CLOSED);
+        // 找页面、建 reverse 都可能用完时间：页面看到的已经是超时，后面的都不做
+        if (replied) return;
         if (target.reversePort !== undefined) {
           try {
             await h.d.reverses.ensure(target.reversePort);
@@ -1256,12 +1258,15 @@ export async function startServer(opts: {
             return failAdb({ en: "adb reverse failed", zh: "adb reverse 失败" }, e);
           }
         }
+        if (replied) return;
         try {
           cdp = await opts.debug!.connectCdp(`ws://127.0.0.1:${port}/devtools/page/${encodeURIComponent(id)}`);
         } catch (e) {
           return fail(withReason({ en: "Cannot reach the page's debugging port", zh: "连不上页面的调试端口" }, e));
         }
         try {
+          // 超时后才连上（App 在后台被冻结，回到前台时）：页面早就看到超时了，不能这时候再跳转
+          if (replied) return;
           const r = await navigateAndCheck(cdp, target.url);
           // 经 adb reverse 的端口本机没人监听时，设备侧 adb 先接受连接再关掉，WebView 报 EMPTY_RESPONSE 而不是 REFUSED（实测）
           if (!r.ok && target.reversePort !== undefined && r.error === "net::ERR_EMPTY_RESPONSE") {
