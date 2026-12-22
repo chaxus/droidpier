@@ -15,12 +15,13 @@ function harness(o: {
   phones?: PhoneInfo[] | null; current?: { kind: "emulator" | "phone"; deviceId: string } | null; caps?: DeviceCaps | null;
   logcatSupported?: boolean; readLogcat?: (f: LogFilter, limit: number) => Promise<{ lines: LogLine[]; error?: string }>;
 } = {}) {
-  const h = { sent: [] as ClientMsg[], controls: [] as ClientMsg[], asked: [] as string[], rotation: o.rotation ?? 0 as Rotation, reads: [] as unknown[] };
+  const h = { sent: [] as ClientMsg[], controls: [] as ClientMsg[], asked: [] as string[], rotation: o.rotation ?? 0 as Rotation, connection: 1, reads: [] as unknown[] };
   const shot = o.shot ?? { width: 540, height: 1200 };
   const deps: ToolDeps = {
     connected: () => o.connected ?? true,
     device: () => DEVICE,
     rotation: () => h.rotation,
+    connection: () => h.connection,
     snapshot: async () => ({ ...shot, jpeg: new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }) }),
     send: (m) => (h.sent.push(m), true),
     control: (m) => (h.controls.push(m), true),
@@ -72,7 +73,7 @@ test("截图返回 base64 图片和尺寸", async () => {
 
 test("截图编码失败时返回原因，不抛出", async () => {
   const { tools } = harness();
-  const t = createTools({ ...({} as ToolDeps), connected: () => true, rotation: () => 0, snapshot: async () => { throw new Error("no 2d context"); } })
+  const t = createTools({ ...({} as ToolDeps), connected: () => true, rotation: () => 0, connection: () => 1, snapshot: async () => { throw new Error("no 2d context"); } })
     .find((x) => x.name === "droidpier_screenshot")!;
   const r = (await t.execute({}, { signal: new AbortController().signal })) as Record<string, unknown>;
   assert.equal(r.ok, false);
@@ -94,6 +95,17 @@ test("截图后设备转了方向，点击要求重新截图", async () => {
   h.rotation = 90;
   assert.match(String((await run("droidpier_tap", { x: 1, y: 1 })).error), /orientation changed/);
   assert.equal(h.sent.length, 0);
+});
+
+test("截图后换了设备或断开重连，点击和滑动都要求重新截图；重新截图后照常", async () => {
+  const { h, run } = harness();
+  await run("droidpier_screenshot");
+  h.connection++;
+  assert.match(String((await run("droidpier_tap", { x: 1, y: 1 })).error), /device changed/);
+  assert.match(String((await run("droidpier_swipe", { x1: 1, y1: 1, x2: 1, y2: 100 })).error), /device changed/);
+  assert.equal(h.sent.length, 0);
+  await run("droidpier_screenshot");
+  assert.equal((await run("droidpier_tap", { x: 1, y: 1, durationMs: 10 })).ok, true);
 });
 
 test("滑动中途被取消也会抬起手指", async () => {
