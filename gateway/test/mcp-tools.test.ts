@@ -119,7 +119,7 @@ test("console_logs（Android）：连上后开 Runtime 收集 console 和未捕�
   assert.equal(more.next, 3);
 });
 
-test("console_logs：一次放不下时先给旧的，next 停在没给的那条，照着 next 取能取全；单条太长只截这一条", async () => {
+test("console_logs：带 since 一次放不下时先给旧的，next 停在没给的那条，照着 next 取能取全；单条太长只截这一条", async () => {
   const s = setup(false);
   await s.run("console_logs");
   const log = (value: string) => s.f.emit("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value }] });
@@ -139,6 +139,23 @@ test("console_logs：一次放不下时先给旧的，next 停在没给的那条
   assert.deepEqual(seen.slice(0, 120).map((x) => x.split(":")[0]), Array.from({ length: 120 }, (_, i) => String(i)));
   assert.match(seen[120], /^y+…（共 200000 字，已截断）$/);
   assert.equal(seen[121], "last");
+});
+
+test("console_logs：不带 since 一次放不下时给最新的，omitted 是没给的旧日志条数，next 接着取只有新的", async () => {
+  const s = setup(false);
+  await s.run("console_logs");
+  const log = (value: string) => s.f.emit("Runtime.consoleAPICalled", { type: "log", args: [{ type: "string", value }] });
+  for (let i = 0; i < 119; i++) log(`${i}:${"x".repeat(1000)}`);
+  log("boom");
+  const raw = text(await s.run("console_logs"));
+  assert.ok(raw.length < 51_000, String(raw.length));
+  const out = JSON.parse(raw);
+  assert.equal(out.logs.at(-1).text, "boom");
+  assert.ok(out.omitted > 0);
+  assert.deepEqual(out.logs.map((l: any) => l.seq), Array.from({ length: 120 - out.omitted }, (_, i) => out.omitted + i));
+  assert.equal(out.next, 120);
+  log("later");
+  assert.deepEqual(JSON.parse(text(await s.run("console_logs", { since: out.next }))).logs.map((l: any) => l.text), ["later"]);
 });
 
 test("console_logs：一条日志转义后变长、脚本地址很长时，结果仍在上限附近", async () => {
