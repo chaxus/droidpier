@@ -185,6 +185,24 @@ test("renameAvd 改符号链接指向的文件，链接还在，权限不变，�
   assert.deepEqual(left, []);
 });
 
+test("listAvds adb devices 不返回时，到了 adb 的超时就不等它，照样列出 AVD", { timeout: 15_000 }, async (t) => {
+  const base = await mkdtemp(join(tmpdir(), "emu-avd-stuck-"));
+  const avdHome = join(base, "avd");
+  t.after(() => rm(base, { recursive: true, force: true }));
+  await mkdir(join(base, "emulator"));
+  await mkdir(join(base, "platform-tools"));
+  await mkdir(avdHome);
+  await writeFile(join(base, "emulator/emulator"), "#!/bin/sh\necho Pixel_5_API_34\n");
+  // 忽略 SIGTERM 后 exec 成 sleep：和卡住的 adb 一样，只有 SIGKILL 能结束它
+  await writeFile(join(base, "platform-tools/adb"), "#!/bin/sh\ntrap '' TERM\nexec sleep 20\n");
+  await chmod(join(base, "emulator/emulator"), 0o755);
+  await chmod(join(base, "platform-tools/adb"), 0o755);
+  const old = process.env.ANDROID_HOME;
+  process.env.ANDROID_HOME = base;
+  t.after(() => (old === undefined ? delete process.env.ANDROID_HOME : (process.env.ANDROID_HOME = old)));
+  assert.deepEqual(await listAvds({ avdHome, discoveryDir: join(base, "running") }), [{ name: "Pixel_5_API_34", running: "no" }]);
+});
+
 test("listAvds SDK 路径带空格（比如装在名字带空格的外置盘上）时也能列出 AVD", async (t) => {
   const base = await mkdtemp(join(tmpdir(), "emu avd sdk-"));
   const sdk = join(base, "Android SDK");
