@@ -1851,6 +1851,19 @@ test("reboot：重启中新连上的页面也看到 rebooting", async (t) => {
   assert.deepEqual(late.msgs.find((m) => m.t === "reboot"), { t: "reboot", result: "adb-down" });
 });
 
+test("reboot：重启中折叠机换了屏，重发 ready 之后页面仍然看到 rebooting", async (t) => {
+  const { c, g, session } = await rebootSetup(t);
+  c.ws.send(JSON.stringify({ t: "reboot" }));
+  await until(() => c.msgs.some((m) => m.state === "rebooting"));
+  session.device = { width: 2007, height: 2853 };
+  session.fireRotation(session.rotation);
+  await until(() => c.msgs.filter((m) => m.t === "ready").length === 2);
+  await sleep(30);
+  assert.deepEqual(c.msgs.filter((m) => m.t === "ready" || m.t === "status").at(-1), { t: "status", state: "rebooting" });
+  g.finish("adb-down");
+  await until(() => c.msgs.some((m) => m.t === "reboot"));
+});
+
 test("reboot：gRPC 重启指令失败，回 failed 并恢复 connected，可以再试", async (t) => {
   const { c, g, session } = await rebootSetup(t);
   session.rebootError = new Error("UNAVAILABLE");

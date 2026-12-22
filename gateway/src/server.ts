@@ -706,10 +706,12 @@ export async function startServer(opts: {
     s.onRotation((rotation) => {
       for (const c of live()) {
         if (c.session !== s) continue;
-        // 折叠机换到另一块屏（iOS 模拟器）：尺寸也变了，页面按新尺寸排版、换算触摸
+        // 折叠机换到另一块屏：尺寸也变了，页面按新尺寸排版、换算触摸
         if (c.sentDevice?.width !== s.device.width || c.sentDevice?.height !== s.device.height) {
           c.sentDevice = { ...s.device };
           send(c.ws, { t: "ready", version: PROTOCOL_VERSION, device: s.device, serial: s.serial, deviceId: s.id, kind: s.kind, caps: s.caps });
+          // 页面收到 ready 就当成已连接，重启中的要再说一次（同 attach）
+          if (isRebooting(s)) send(c.ws, { t: "status", state: "rebooting" });
         }
         send(c.ws, { t: "orientation", rotation });
         c.resubscribe();
