@@ -115,6 +115,13 @@ test("截图编码期间换了设备：不返回上一台的图；期间转了�
   const r = await changed.run("droidpier_screenshot");
   assert.equal(r.ok, false);
   assert.match(String(r.error), /device changed/);
+  // 图拿到了、还在转 base64 时换设备，也一样
+  const late = harness();
+  const pending = late.run("droidpier_screenshot");
+  await Promise.resolve();
+  await Promise.resolve();
+  late.h.connection++;
+  assert.equal((await pending).ok, false);
   const turned = harness({ encoding: (h) => { h.rotation = 90; } });
   assert.equal((await turned.run("droidpier_screenshot")).rotation, 0);
   assert.match(String((await turned.run("droidpier_tap", { x: 1, y: 1 })).error), /orientation changed/);

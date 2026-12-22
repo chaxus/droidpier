@@ -159,9 +159,10 @@ export function createTools(d: ToolDeps): Tool[] {
           return { ok: false, error: `Screenshot failed: ${(e as Error).message}` };
         }
         if (!s) return { ok: false, error: "No frame available yet, try again in a moment" };
+        const data = await blobBase64(s.jpeg);
         if (connection !== d.connection()) return { ok: false, error: "The device changed or reconnected while taking the screenshot, try again" };
         lastShot = { width: s.width, height: s.height, rotation, connection };
-        return { ok: true, width: s.width, height: s.height, rotation: lastShot.rotation, mimeType: "image/jpeg", data: await blobBase64(s.jpeg) };
+        return { ok: true, width: s.width, height: s.height, rotation: lastShot.rotation, mimeType: "image/jpeg", data };
       },
     },
     {
