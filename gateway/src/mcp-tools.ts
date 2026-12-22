@@ -50,6 +50,18 @@ function fitLog(x: Log): Log {
   }
   return one;
 }
+/** 取最新的日志，日志总长到 RESULT_MAX 为止，返回时仍是旧的在前；omitted 是前面还有几条没给。 */
+function latestLogs(l: PageLink): { next: number; omitted?: number; logs: Log[] } {
+  const logs: Log[] = [];
+  let size = 0;
+  for (let i = l.logs.length - 1; i >= 0; i--) {
+    const one = fitLog(l.logs[i]);
+    size += JSON.stringify(one).length + 1;
+    if (logs.length && size > RESULT_MAX) return { next: l.next, omitted: i + 1, logs: logs.reverse() };
+    logs.push(one);
+  }
+  return { next: l.next, logs: logs.reverse() };
+}
 /** 从 since 起取日志，旧的在前，日志总长到 RESULT_MAX 为止；没取完时 more 为 true，next 是下一条没给的。 */
 function logsFrom(l: PageLink, since: number): { next: number; more?: true; logs: Log[] } {
   const logs: Log[] = [];
@@ -190,12 +202,11 @@ export function createMcpTools(deps: McpDeps): McpTool[] {
     },
     {
       name: "console_logs",
-      description: `H5 页面的 console 输出和未捕获的异常（从第一次连上这个页面开始收，留最近 ${LOG_KEEP} 条），旧的在前。since 填上次返回的 next 只取新的；返回里有 more 时还没取完，用 next 接着取。`,
+      description: `H5 页面的 console 输出和未捕获的异常（从第一次连上这个页面开始收，留最近 ${LOG_KEEP} 条），旧的在前。不填 since 时给最新的，放不下的旧日志有 omitted 条，要看就用 since: 0 从头取。since 填上次返回的 next 只取新的；返回里有 more 时还没取完，用 next 接着取。`,
       inputSchema: { type: "object", properties: { ...pageArg, since: { type: "number", description: "只要序号不小于它的日志" } } },
       run: async (args) => {
         const l = await link(args.page);
-        const since = typeof args.since === "number" ? args.since : 0;
-        return textOf(JSON.stringify(logsFrom(l, since)));
+        return textOf(JSON.stringify(typeof args.since === "number" ? logsFrom(l, args.since) : latestLogs(l)));
       },
     },
     {
