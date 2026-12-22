@@ -14,6 +14,8 @@ function harness(o: {
   connected?: boolean; rotation?: Rotation; shot?: { width: number; height: number }; allow?: boolean;
   phones?: PhoneInfo[] | null; current?: { kind: "emulator" | "phone"; deviceId: string } | null; caps?: DeviceCaps | null;
   logcatSupported?: boolean; readLogcat?: (f: LogFilter, limit: number) => Promise<{ lines: LogLine[]; error?: string }>;
+  /** 截图编码期间发生的事。 */
+  encoding?: (h: { rotation: Rotation; connection: number }) => void;
 } = {}) {
   const h = { sent: [] as ClientMsg[], controls: [] as ClientMsg[], asked: [] as string[], rotation: o.rotation ?? 0 as Rotation, connection: 1, reads: [] as unknown[] };
   const shot = o.shot ?? { width: 540, height: 1200 };
@@ -22,7 +24,7 @@ function harness(o: {
     device: () => DEVICE,
     rotation: () => h.rotation,
     connection: () => h.connection,
-    snapshot: async () => ({ ...shot, jpeg: new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }) }),
+    snapshot: async () => (o.encoding?.(h), { ...shot, jpeg: new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }) }),
     send: (m) => (h.sent.push(m), true),
     control: (m) => (h.controls.push(m), true),
     avds: async () => [{ name: "Pixel", running: "no" }, { name: "Busy", running: "no-grpc" }, { name: "On", running: "grpc" }],
@@ -106,6 +108,17 @@ test("截图后换了设备或断开重连，点击和滑动都要求重新截�
   assert.equal(h.sent.length, 0);
   await run("droidpier_screenshot");
   assert.equal((await run("droidpier_tap", { x: 1, y: 1, durationMs: 10 })).ok, true);
+});
+
+test("截图编码期间换了设备：不返回上一台的图；期间转了方向：这张图不能用来点", async () => {
+  const changed = harness({ encoding: (h) => { h.connection++; } });
+  const r = await changed.run("droidpier_screenshot");
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /device changed/);
+  const turned = harness({ encoding: (h) => { h.rotation = 90; } });
+  assert.equal((await turned.run("droidpier_screenshot")).rotation, 0);
+  assert.match(String((await turned.run("droidpier_tap", { x: 1, y: 1 })).error), /orientation changed/);
+  assert.equal(turned.h.sent.length, 0);
 });
 
 test("滑动中途被取消也会抬起手指", async () => {

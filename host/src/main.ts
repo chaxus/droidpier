@@ -192,7 +192,7 @@ export async function createHost(player: Player) {
   let draws = 0;
   // 这台设备连上后画出过画面没有：真机、MuMu 刚开机时要等好几秒才有第一帧，页面这期间说「正在等待画面」
   let painted = false;
-  /** 每次连上设备加一，见 webmcp.ts 的 ToolDeps.connection。 */
+  /** 每收到一次 ready 加一，见 webmcp.ts 的 ToolDeps.connection。 */
   let connection = 0;
   let latencyMs = 0;
   let stats = { fps: 0, latencyMs: 0 };
@@ -314,7 +314,7 @@ export async function createHost(player: Player) {
       // 换了设备（或重连）：旧画面不算这台的
       if (extra.deviceId !== deviceId) {
         painted = false;
-        renderer.dropPending();
+        renderer.forget();
       }
       // 换了设备：旧的解码器和它的配置包都不能再用
       if (extra.deviceId !== deviceId || extra.kind !== "phone") video.close();
@@ -796,8 +796,6 @@ export async function createHost(player: Player) {
     rotation: () => rotation,
     connection: () => connection,
     async snapshot() {
-      // 换了设备、新画面还没来：渲染器里留着的是上一台的
-      if (!painted) return null;
       const v = renderer.shownVideo();
       if (v) {
         const oc = new OffscreenCanvas(v.displayWidth, v.displayHeight);
