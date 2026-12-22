@@ -26,7 +26,7 @@ WebSocket, draws frames on the canvas and takes pointer and keyboard input. The 
 _Avoid_: host (alone: ambiguous with the Mac), renderer (one part of it), SDK
 
 **Emulator**:
-The official Android emulator process, started headless with `-no-window -grpc <port>`. Droidpier never modifies it.
+The official Android emulator process, started headless with `-qt-hide-window -grpc <port>`. Droidpier never modifies it.
 _Avoid_: simulator, device (the emulated phone), VM, qemu
 
 ### Devices

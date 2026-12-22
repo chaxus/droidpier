@@ -1,7 +1,7 @@
 ---
 title: デバイス
 description: Android 仮想デバイスを一覧表示し、ページから起動・停止したり、すでに起動中のエミュレーターを引き継いだりする。
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 ここでいうデバイスとは、Mac 上の Android 仮想デバイス（AVD）のことです。ページは一度に 1 つのデバイスを表示します。USB で接続した Android 実機については[実機](/ja/docs/guides/phones/)を参照してください。
@@ -26,10 +26,10 @@ sourceHash: cb128d66ea7c
 デバイスの横にある起動ボタンをクリックします。ゲートウェイは次のコマンドを実行します。
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` は独立したエミュレーターウィンドウを開かないことを意味します。画面はページにのみ表示されます。
+- `-qt-hide-window` は独立したエミュレーターウィンドウを開かないことを意味します。画面はページにのみ表示されます。
 - gRPC ポートは `8554` から始まる最初の空き偶数ポートです。
 - `adb -s emulator-<serial> shell getprop sys.boot_completed` が `1` を返したとき、デバイスは起動済みと見なされます。それまでページに進捗が表示されます。
 - 180 秒以内に起動しない場合、起動は失敗し、ゲートウェイはエミュレータープロセスを終了します。

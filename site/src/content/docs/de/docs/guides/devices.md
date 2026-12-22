@@ -1,7 +1,7 @@
 ---
 title: Geräte
 description: Listen Sie Ihre virtuellen Android-Geräte auf, starten und stoppen Sie sie über die Seite und übernehmen Sie einen Emulator, der bereits läuft.
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 Ein Gerät ist hier ein Android Virtual Device (AVD) auf Ihrem Mac. Die Seite zeigt jeweils ein Gerät. Für ein per USB angeschlossenes Android-Smartphone siehe [Smartphones](/de/docs/guides/phones/).
@@ -26,10 +26,10 @@ Auflösung, RAM und Android-Version stammen aus der `config.ini` jedes AVD in `~
 Klicken Sie neben einem Gerät auf Start. Das Gateway führt aus:
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` bedeutet, dass sich kein separates Emulatorfenster öffnet. Der Bildschirm erscheint nur in der Seite.
+- `-qt-hide-window` bedeutet, dass sich kein separates Emulatorfenster öffnet. Der Bildschirm erscheint nur in der Seite.
 - Der gRPC-Port ist der erste freie gerade Port ab `8554` aufwärts.
 - Das Gerät gilt als hochgefahren, wenn `adb -s emulator-<serial> shell getprop sys.boot_completed` den Wert `1` zurückgibt. Bis dahin zeigt die Seite den Fortschritt.
 - Ist das Gerät nach 180 Sekunden nicht hochgefahren, schlägt der Start fehl und das Gateway beendet den Emulatorprozess.

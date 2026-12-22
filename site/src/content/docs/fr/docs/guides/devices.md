@@ -1,7 +1,7 @@
 ---
 title: Appareils
 description: Listez vos appareils virtuels Android, démarrez-les et arrêtez-les depuis la page, et prenez la main sur un émulateur déjà en cours d’exécution.
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 Ici, un appareil est un Android Virtual Device (AVD) sur votre Mac. La page affiche un appareil à la fois. Pour un téléphone Android branché en USB, voir [Téléphones](/fr/docs/guides/phones/).
@@ -26,10 +26,10 @@ La résolution, la RAM et la version d’Android proviennent du `config.ini` de 
 Cliquez sur démarrer à côté d’un appareil. La passerelle exécute :
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` signifie qu’aucune fenêtre d’émulateur séparée ne s’ouvre. L’écran n’apparaît que dans la page.
+- `-qt-hide-window` signifie qu’aucune fenêtre d’émulateur séparée ne s’ouvre. L’écran n’apparaît que dans la page.
 - Le port gRPC est le premier port pair libre à partir de `8554`.
 - L’appareil est considéré comme démarré lorsque `adb -s emulator-<serial> shell getprop sys.boot_completed` renvoie `1`. La page affiche la progression jusque-là.
 - Si l’appareil n’a pas démarré au bout de 180 secondes, le démarrage échoue et la passerelle met fin au processus de l’émulateur.

@@ -1,7 +1,7 @@
 ---
 title: 裝置
 description: 列出 Android 虛擬裝置，從頁面啟動和停止它們，並接管已在執行的模擬器。
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 這裡的裝置是指 Mac 上的 Android 虛擬裝置（AVD）。頁面每次顯示一個裝置。透過 USB 連接的 Android 手機，請參閱[手機](/zh-tw/docs/guides/phones/)。
@@ -26,10 +26,10 @@ sourceHash: cb128d66ea7c
 點擊裝置旁邊的啟動按鈕。閘道會執行：
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` 表示不會開啟獨立的模擬器視窗。畫面僅在頁面中顯示。
+- `-qt-hide-window` 表示不會開啟獨立的模擬器視窗。畫面僅在頁面中顯示。
 - gRPC 連接埠為從 `8554` 起第一個可用的偶數連接埠。
 - 當 `adb -s emulator-<serial> shell getprop sys.boot_completed` 回傳 `1` 時，裝置視為已啟動。在此之前，頁面會顯示進度。
 - 如果裝置在 180 秒內未啟動，啟動失敗，閘道會終止模擬器程序。

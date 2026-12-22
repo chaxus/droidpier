@@ -1,7 +1,7 @@
 # AGENTS.md
 
-Droidpier drives the official Android emulator from a web page. The emulator runs headless (`-no-window -grpc
-<port>`) on the user's Mac; a small local **gateway** (Node + TypeScript) finds it, streams its screen to a page in
+Droidpier drives the official Android emulator from a web page. The emulator runs headless (`-qt-hide-window
+-grpc <port>`) on the user's Mac; a small local **gateway** (Node + TypeScript) finds it, streams its screen to a page in
 Chrome or Edge over a WebSocket on `127.0.0.1`, and sends input back over gRPC and adb. The **page** is an
 [nsh](https://github.com/longbridge/nsh) TSX app built for the web target and served as static files from
 `https://droid.devpier.dev/app/`; a **host module** (`host.js`) runs inside the page, draws frames on a WebGL2 canvas,

@@ -25,10 +25,10 @@ Resolution, RAM and Android version come from each AVD's `config.ini` in `~/.and
 Click start next to a device. The gateway runs:
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` means no separate emulator window opens. The screen appears only in the page.
+- `-qt-hide-window` means no separate emulator window opens. The screen appears only in the page.
 - The gRPC port is the first free even port from `8554` upward.
 - The device counts as booted when `adb -s emulator-<serial> shell getprop sys.boot_completed` returns `1`. The page shows progress until then.
 - If the device has not booted after 180 seconds, the start fails and the gateway ends the emulator process.
