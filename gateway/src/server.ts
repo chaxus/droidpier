@@ -648,9 +648,19 @@ export async function startServer(opts: {
     switching = p.catch(() => {});
     return p;
   };
+  // 选中的真机现在的会话，断开后为空；没有页面开着时 MCP 靠它找到这台真机
+  let pinnedSession: EmulatorSession | null = null;
+  const use = async (name: string) => {
+    const s = await opts.avd!.use(name);
+    if (s && isPhone(s)) {
+      pinnedSession = s;
+      s.onClosed(() => { if (pinnedSession === s) pinnedSession = null; });
+    }
+    return s;
+  };
   /** 换到这台设备并更新 pinned（真机记下 id，模拟器清掉）。 */
   const useDevice = (name: string) => serially(async () => {
-    const s = await opts.avd!.use(name);
+    const s = await use(name);
     // iOS 模拟器关机后不会自己回来，不按真机那样等它插回
     if (s) pinned = isPhone(s) ? s.id : null;
     return s;
@@ -663,7 +673,7 @@ export async function startServer(opts: {
     if (!live().some((c) => !c.session)) return;
     const id = pinned;
     reconnecting = true;
-    serially(async () => (pinned === id && usablePhone(id) && !liveSession(id) ? opts.avd!.use(id) : null)).then(
+    serially(async () => (pinned === id && usablePhone(id) && !liveSession(id) ? use(id) : null)).then(
       (s) => { if (s && pinned === id) for (const c of live()) if (!c.session) c.attach(s); },
       (e: Error) => {
         log(`重新连接 ${id} 失败：${e.message}`);
@@ -1502,7 +1512,7 @@ export async function startServer(opts: {
         try {
           // 和插回重连一样排在换设备的链上；用户这期间切到了别的设备就不再连回来。
           // 重启期间新开的页面也在等这台手机，一起接上
-          const next = await serially(async () => (pinned === s.id ? opts.avd!.use(s.id) : null));
+          const next = await serially(async () => (pinned === s.id ? use(s.id) : null));
           if (next) for (const c of live()) if (!c.session) c.attach(next);
         } catch (e) {
           result = "failed";
@@ -2010,14 +2020,18 @@ export async function startServer(opts: {
   const addr = http.address();
   gatewayPort = typeof addr === "object" && addr ? addr.port : opts.port;
   // MCP 的当前设备：页面还显示着的那台；没有页面开着时用网关手上的会话。
-  // 用户选的真机掉线时 getSession 会找来一台模拟器，不能当成那台真机去操作：当作没有设备
+  // 选了真机就只认这台，不调 getSession：真机不在时它会去连模拟器，AI 的操作就落到别的设备上了。
+  // 真机插回后没有页面替它重连的，由这里连回来，在等的页面一起接上；排在换设备的链上，轮到时再看选的是哪台
+  const chosenSession = () => serially(async () => {
+    if (!pinned) return opts.getSession();
+    const s = pinnedSession ?? (opts.avd && rebooting?.id !== pinned && usablePhone(pinned) ? await use(pinned) : null);
+    if (s) for (const c of live()) if (!c.session) c.attach(s);
+    return s;
+  });
   const mcpSession = async () => {
     const shown = lastShown && live().some((c) => c.session === lastShown) ? lastShown : null;
     if (shown) return shown;
-    // 选过的真机不在：连 getSession 都不调，它会去连模拟器
-    if (pinned && !usablePhone(pinned)) return null;
-    const s = await opts.getSession().catch(() => null);
-    return pinned && s?.id !== pinned ? null : s;
+    return (pinned ? chosenSession() : opts.getSession()).catch((e: Error) => (log(`MCP 连不上设备：${e.message}`), null));
   };
   const mcpNeed = async () => {
     const s = await mcpSession();
