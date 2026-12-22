@@ -1,7 +1,7 @@
 ---
 title: Dispositivi
 description: Elenca i tuoi dispositivi virtuali Android, avviali e arrestali dalla pagina, e prendi il controllo di un emulatore già in esecuzione.
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 Qui un dispositivo è un Android Virtual Device (AVD) sul tuo Mac. La pagina mostra un dispositivo alla volta. Per un telefono Android collegato via USB, vedi [Telefoni](/it/docs/guides/phones/).
@@ -26,10 +26,10 @@ Risoluzione, RAM e versione di Android provengono dal `config.ini` di ogni AVD i
 Fai clic su avvia accanto a un dispositivo. Il gateway esegue:
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window` significa che non si apre una finestra separata dell’emulatore. Lo schermo appare solo nella pagina.
+- `-qt-hide-window` significa che non si apre una finestra separata dell’emulatore. Lo schermo appare solo nella pagina.
 - La porta gRPC è la prima porta pari libera a partire da `8554`.
 - Il dispositivo è considerato avviato quando `adb -s emulator-<serial> shell getprop sys.boot_completed` restituisce `1`. Fino ad allora la pagina mostra l’avanzamento.
 - Se il dispositivo non ha completato l’avvio dopo 180 secondi, l’avvio fallisce e il gateway termina il processo dell’emulatore.

@@ -1,7 +1,7 @@
 ---
 title: 기기
 description: Android 가상 기기 목록을 보고, 페이지에서 기기를 시작하고 중지하며, 이미 실행 중인 에뮬레이터를 넘겨받습니다.
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 여기서 기기는 Mac에 있는 Android 가상 기기(AVD)를 말합니다. 페이지는 한 번에 한 기기를 보여 줍니다. USB로 연결한 Android 실기기는 [휴대폰](/ko/docs/guides/phones/)을 참고하세요.
@@ -26,10 +26,10 @@ sourceHash: cb128d66ea7c
 기기 옆의 시작 버튼을 클릭하세요. 게이트웨이가 다음을 실행합니다:
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- `-no-window`는 별도의 에뮬레이터 창을 열지 않는다는 뜻입니다. 화면은 페이지에만 나타납니다.
+- `-qt-hide-window`는 별도의 에뮬레이터 창을 열지 않는다는 뜻입니다. 화면은 페이지에만 나타납니다.
 - gRPC 포트는 `8554`부터 위로 올라가며 처음으로 비어 있는 짝수 포트입니다.
 - `adb -s emulator-<serial> shell getprop sys.boot_completed`가 `1`을 반환하면 기기가 부팅된 것으로 봅니다. 그때까지 페이지에 진행 상황이 표시됩니다.
 - 180초가 지나도 기기가 부팅되지 않으면 시작이 실패하고 게이트웨이가 에뮬레이터 프로세스를 종료합니다.

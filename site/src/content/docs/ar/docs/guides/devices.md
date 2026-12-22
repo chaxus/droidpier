@@ -1,7 +1,7 @@
 ---
 title: الأجهزة
 description: اعرض أجهزة Android الافتراضية لديك، وشغّلها وأوقفها من الصفحة، وتولَّ التحكم في محاكٍ يعمل بالفعل.
-sourceHash: cb128d66ea7c
+sourceHash: 52b2e4fabec1
 ---
 
 الجهاز هنا هو جهاز Android افتراضي (AVD) على جهاز Mac الخاص بك. تعرض الصفحة جهازًا واحدًا في كل مرة. وللاطلاع على هاتف Android موصول عبر USB، راجع [الهواتف](/ar/docs/guides/phones/).
@@ -26,10 +26,10 @@ sourceHash: cb128d66ea7c
 انقر على زر التشغيل بجانب جهاز. تشغّل البوابة:
 
 ```sh
-emulator -avd <name> -no-window -grpc <port> -no-boot-anim -gpu host
+emulator -avd <name> -qt-hide-window -grpc <port> -no-boot-anim
 ```
 
-- يعني `-no-window` أنه لا تُفتح نافذة محاكٍ منفصلة. تظهر الشاشة في الصفحة فقط.
+- يعني `-qt-hide-window` أنه لا تُفتح نافذة محاكٍ منفصلة. تظهر الشاشة في الصفحة فقط.
 - منفذ gRPC هو أول منفذ زوجي متاح بدءًا من `8554` فصاعدًا.
 - يُعدّ الجهاز قد أكمل الإقلاع عندما يُرجع `adb -s emulator-<serial> shell getprop sys.boot_completed` القيمة `1`. وتعرض الصفحة التقدم حتى ذلك الحين.
 - إذا لم يكتمل إقلاع الجهاز بعد 180 ثانية، يفشل التشغيل وتنهي البوابة عملية المحاكي.
