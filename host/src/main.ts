@@ -628,6 +628,7 @@ export async function createHost(player: Player) {
   const onKey = (type: "keydown" | "keyup") => (e: KeyboardEvent) => {
     // 229：输入法正在处理这个键
     if (e.keyCode === 229) return;
+    if (type === "keydown") heldKeys.onKeyDown(e.key);
     if (leavesScreen(e)) {
       e.preventDefault();
       if (type === "keydown") focusBefore();
