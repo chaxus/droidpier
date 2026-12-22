@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { androidUserHome, avdHome as defaultAvdHome, emulatorBin, emulatorEnv, adbBin, discoveryDir as defaultDiscoveryDir } from "./platform.ts";
+import { adb } from "./adb.ts";
 import { discoveryAvdName, pidAlive } from "./discovery.ts";
 import type { AvdInfo } from "../../shared/protocol.ts";
 import { avdNameErrorMsg, displayNameErrorMsg } from "../../shared/avd-spec.ts";
@@ -56,8 +57,14 @@ export function parseAvdConfig(text: string): Pick<AvdInfo, "displayName" | "wid
 /** 不经过 shell 跑命令：SDK 路径可能带空格（比如装在名字带空格的外置盘上）。 */
 type ExecFn = (file: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
-/** 真的跑命令：emulator 带上网关算出的 ANDROID_AVD_HOME（emulatorEnv）。 */
-const realExec: ExecFn = (file, args) => execFileP(file, args, { env: emulatorEnv() });
+/** emulator -list-avds 平时几十毫秒就回（2026-12-22 实测 44 毫秒）；留足余量，只防它一直不返回。 */
+const EMULATOR_TIMEOUT_MS = 30_000;
+
+/** 真的跑命令：adb 走 adb.ts（有超时，网关退出时一起结束），emulator 带上网关算出的 ANDROID_AVD_HOME（emulatorEnv）。 */
+const realExec: ExecFn = async (file, args) =>
+  file === adbBin()
+    ? { stdout: await adb.run(args), stderr: "" }
+    : execFileP(file, args, { env: emulatorEnv(), timeout: EMULATOR_TIMEOUT_MS, killSignal: "SIGKILL" });
 
 type Deps = {
   exec: ExecFn;
@@ -146,7 +153,7 @@ export async function listAvds(deps?: Partial<Deps>): Promise<AvdInfo[]> {
       if (m) adbSerialSet.add(Number(m[1]));
     }
   } catch {
-    // adb 不可用时忽略
+    // adb 不可用或卡住（超时）时忽略
   }
 
   // 4. 组合结果
