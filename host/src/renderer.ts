@@ -22,7 +22,7 @@ export function createRenderer(canvas: HTMLCanvasElement, onDraw: (tsMs: number 
   put(pixels: Uint8Array, width: number, height: number, tsMs: number): void;
   /** 收下帧的所有权：画完或被新帧顶掉时由渲染器 close()。 */
   putVideoFrame(f: VideoFrame): void;
-  /** 换了设备：忘掉旧设备的帧。还没画的不再画（否则会被当成新设备的画面），画过的不再给截图；画布上的画面不动。 */
+  /** 换了设备或转了屏：忘掉之前的帧。还没画的不再画（否则会被当成新设备、新方向的画面），画过的不再给截图；画布上的画面不动。 */
   forget(): void;
   /** 最后画到画布上的那一帧（RGBA，自上而下），还没画过、或最后一帧是视频帧时为 null。 */
   shown(): { pixels: Uint8Array; width: number; height: number } | null;

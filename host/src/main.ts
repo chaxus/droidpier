@@ -340,6 +340,9 @@ export async function createHost(player: Player) {
       // 方向变了，正按着的手指按旧方向换算过，先抬起
       pointer.cancel();
       clearHighlight();
+      // 旧方向的画面不再给 WebMCP 截图，点的位置会按新方向算错；转屏后网关会重发配置包和一帧新的
+      renderer.forget();
+      video.close();
       rotation = r;
       if (turnRelayout !== null) clearTimeout(turnRelayout);
       turnRelayout = setTimeout(() => { turnRelayout = null; layout(false); }, TURN_RELAYOUT_MS);

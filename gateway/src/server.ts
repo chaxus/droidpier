@@ -908,7 +908,11 @@ export async function startServer(opts: {
       ws,
       helloSeen: false,
       attach: (s) => attach(s),
-      resubscribe: () => subscribe(),
+      // 转屏时用：转之前排着没发的帧不能跟在新方向后面发出去，页面会当成新方向的画面
+      resubscribe: () => {
+        slot.take();
+        subscribe();
+      },
       detach: () => detach(),
       stats: { recv: 0, sent: 0, bytes: 0, lagMs: 0, dropped: 0 },
       devtoolsOpened: (session, socket, pageId, dws) => devtoolsOpened(session, socket, pageId, dws),

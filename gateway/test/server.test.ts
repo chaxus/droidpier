@@ -3524,6 +3524,29 @@ test("页面收得慢时切换设备：上一台还排着没发的帧不会跟�
   assert.deepEqual(order, [emu.id, "frame", phone.id]);
 });
 
+test("页面收得慢时转屏：转之前还排着没发的帧不会跟在新方向后面", async (t) => {
+  const { connect, session } = await setup(t);
+  const c = await connect();
+  const order: string[] = [];
+  c.ws.on("message", (d, bin) => {
+    if (bin) order.push(`frame ${decodeFrameHeader(d as Buffer).seq}`);
+    else { const m = JSON.parse(d.toString()); if (m.t === "orientation") order.push(`rotation ${m.rotation}`); }
+  });
+  hello(c);
+  await until(() => order.length === 1 && session!.subs.length === 1);
+  // 页面停着不收：第一帧（10 MB）堵在路上，第二帧排队
+  c.ws.pause();
+  for (const seq of [1, 2]) session!.subs[0].onFrame({ seq, width: 1080, height: 2340, tsMs: 0 }, Buffer.alloc(1080 * 2340 * 4));
+  session!.fireRotation(90);
+  await until(() => session!.subs.length === 2);
+  c.ws.resume();
+  await until(() => order.includes("rotation 90"));
+  await sleep(100);
+  session!.subs[1].onFrame({ seq: 3, width: 2340, height: 1080, tsMs: 0 }, Buffer.alloc(16));
+  await until(() => order.includes("frame 3"));
+  assert.deepEqual(order, ["rotation 0", "frame 1", "rotation 90", "frame 3"]);
+});
+
 test("mcp（Android）：当前设备是页面上显示的那台；列页面、连页面走同一套 WebView 调试", async (t) => {
   const { srv, f } = await debugSetup(t);
   assert.deepEqual(await srv.mcp.current(), { id: "emulator-5554", name: "Pixel_5_API_34", platform: "android", kind: "emulator", width: 1080, height: 2340 });
