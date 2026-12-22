@@ -13,6 +13,18 @@ test("keydown 后 releaseAll 补发 keyup", () => {
   assert.deepEqual(keyups, ["ArrowLeft", "Backspace"]);
 });
 
+test("按住退格再按 Cmd：马上补发退格的 keyup（之后松开退格时 macOS 不发 keyup）；别的键不影响", () => {
+  const sent: ClientMsg[] = [];
+  const hk = createHeldKeys((m) => sent.push(m));
+  hk.onMsg({ t: "key", key: "Backspace", eventType: "keydown" });
+  hk.onKeyDown("Shift");
+  assert.deepEqual(sent, []);
+  hk.onKeyDown("Meta");
+  assert.deepEqual(sent, [{ t: "key", key: "Backspace", eventType: "keyup" }]);
+  hk.releaseAll();
+  assert.equal(sent.length, 1);
+});
+
 test("已 keyup 的键不重复补发", () => {
   const sent: ClientMsg[] = [];
   const hk = createHeldKeys((m) => sent.push(m));

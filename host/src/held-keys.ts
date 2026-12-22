@@ -4,6 +4,13 @@ import type { ClientMsg } from "../../shared/protocol.ts";
 export function createHeldKeys(send: (m: ClientMsg) => void) {
   // 已发 keydown 但还没发 keyup 的 key 名
   const held = new Set<string>();
+  /** 对所有还在按的键补发 keyup，然后清空。 */
+  const releaseAll = (): void => {
+    for (const key of held) {
+      send({ t: "key", key, eventType: "keyup" });
+    }
+    held.clear();
+  };
 
   return {
     /** 检查一条已发出的 key 消息，记录或清除 held 状态。 */
@@ -16,12 +23,10 @@ export function createHeldKeys(send: (m: ClientMsg) => void) {
       }
       // keypress 不记录
     },
-    /** 对所有还在按的键补发 keyup，然后清空。 */
-    releaseAll(): void {
-      for (const key of held) {
-        send({ t: "key", key, eventType: "keyup" });
-      }
-      held.clear();
+    releaseAll,
+    /** 页面上每个 keydown 都先经过这里：按下 Cmd 后，别的键松开时 macOS 不发 keyup，得趁现在补发，不然设备上一直按着。 */
+    onKeyDown(key: string): void {
+      if (key === "Meta") releaseAll();
     },
   };
 }
